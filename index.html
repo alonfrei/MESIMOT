@@ -272,6 +272,21 @@ nav button{white-space:nowrap}
 </main>
 </div>
 
+<style>
+#waBox{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:8}
+#waBox .in{background:var(--card);border-radius:16px;padding:16px;width:min(460px,100%);display:grid;gap:10px}
+#waBox h2{margin:0;font-size:17px;font-weight:500}
+#waText{min-height:180px;resize:vertical;line-height:1.5}
+#waGo{background:var(--wa);color:#fff;border-radius:10px;min-height:44px;display:grid;place-items:center;text-decoration:none;font-weight:500;flex:1}
+</style>
+<div id="waBox" hidden role="dialog" aria-modal="true" aria-labelledby="waH">
+  <div class="in">
+    <h2 id="waH">הודעה ל<span id="waTo"></span></h2>
+    <textarea id="waText" aria-label="טקסט ההודעה"></textarea>
+    <div class="hint">אפשר לתקן את הטקסט. בוואטסאפ צריך ללחוץ "שלח".</div>
+    <div class="bar"><a id="waGo" href="#" target="_blank" rel="noopener">פתח בוואטסאפ</a><button type="button" id="waCancel">ביטול</button></div>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" onerror="window.supabase=null"></script>
 <script>
@@ -627,10 +642,29 @@ const SEGF = { closed: t => t.status === 'closed', trash: t => t.status === 'del
 const stLabel = t => (t.status === 'review' && user.role === 'sec') ? 'בוצע – אצל אלון' : (ST[t.status] || t.status);
 const GN = {site:'ללא פרויקט',category:'ללא תחום',assignee:'ללא אחראי'};
 
+function cleanForRecipient(title, name) {
+  let s = ' ' + title.trim() + ' ';
+  s = s.replace(/^\s*(ו?ולריה|ולרי|valeria)[\s,:\-–]+/i, ' ');
+  if (name) {
+    const n = reEsc(name), prof = '(?:\\s+ה?(?:חשמלאי|אינסטלטור|קבלן|ספק|נגר|צבעי|רצף))?';
+    s = s.replace(new RegExp('\\s(?:ו)?(?:להתקשר|תתקשרי|תתקשר|לדבר|לכתוב|לשלוח(?:\\s+הודעה)?|לעדכן(?:\\s+את)?|לוודא|לבדוק עם)(?:\\s+בבקשה)?\\s+(?:ל|עם\\s+|את\\s+|מ|ש)?' + n + prof + '(?=[\\s,.:])', 'g'), ' ');
+    s = s.replace(new RegExp('(^|\\s)[שלמ]?' + n + prof + '[,:]?(?=\\s)', 'g'), ' ');
+  }
+  s = s.replace(/\s(?:ו)?(?:לבקש|תבקשי|תבקש|להגיד|תגידי|תגיד|לומר|תאמרי)(?:\s+(?:ממנו|ממנה|לו|לה))?(?:\s+ש)?\s/g, ' ');
+  s = s.replace(/\sבבקשה\s/g, ' ');
+  s = s.replace(/^\s*(?:ש?(?:הוא|היא)\s+)?(?:יודע|יודעת)\s+ש/, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s || title.trim();
+}
 function waMsg(t) {
   const c = findContact(t.assignee); if (!c) return '';
   const first = c.name.split(' ')[0];
-  return `היי ${first},\n${t.title}${t.site ? `\nאתר: ${t.site}` : ''}${t.due_date ? `\nעד: ${DAYS[new Date(t.due_date+'T12:00').getDay()]} ${fmtDate(t.due_date)}` : ''}\nתודה, ${user.name}`;
+  const body = cleanForRecipient(t.title, c.name);
+  const lines = [`היי ${first},`, body];
+  if (t.site) lines.push(`📍 ${t.site}`);
+  if (t.due_date) lines.push(`📅 עד יום ${DAYS[new Date(t.due_date+'T12:00').getDay()]} ${fmtDate(t.due_date)}`);
+  lines.push('', `תודה, ${user.name}`);
+  return lines.join('\n');
 }
 function waLink(t) {
   const c = findContact(t.assignee), ph = c && waPhone(c.phone);
@@ -688,7 +722,7 @@ function row(t) {
   const wl = del ? '' : waLink(t);
   const ops = del
     ? `<button type="button" class="rest" data-op="restore">↩ שחזר</button>`
-    : (wl ? `<a class="wa" href="${esc(wl)}" target="_blank" rel="noopener" data-op="wa" title="שלח בוואטסאפ" aria-label="שלח בוואטסאפ">${WA}</a>`
+    : (wl ? `<button type="button" class="wa" data-op="wa" title="שלח בוואטסאפ" aria-label="שלח בוואטסאפ">${WA}</button>`
           : `<button type="button" class="wa off" data-op="nowa" title="${t.assignee ? 'אין טלפון – הוסף באנשי קשר' : 'אין אחראי'}" aria-label="אין טלפון">${WA}</button>`)
       + `<button type="button" class="${u?'':'off'}" data-op="urgent" title="${u?'בטל דחוף':'סמן כדחוף'}" aria-label="${u?'בטל דחוף':'סמן כדחוף'}" aria-pressed="${u}">⚠️</button>`
       + `<button type="button" class="${askDel===id?'ask':''}" data-op="delete" title="מחק (לסל מחזור)" aria-label="מחק משימה">${askDel===id?'למחוק?':'🗑️'}</button>`;
@@ -749,11 +783,7 @@ $('#list').addEventListener('click', async e => {
   const op = e.target.closest('[data-op]');
   if (op) {
     const k = op.dataset.op, n = { ...t };
-    if (k === 'wa') { // הקישור נפתח; מעתיקים את ההודעה כגיבוי, מתעדים ומעבירים חדש לבטיפול
-      try { navigator.clipboard.writeText(waMsg(t)).then(() => toast('ההודעה הועתקה – אם היא לא מופיעה בוואטסאפ, הדבק אותה'), () => {}); } catch(err) {}
-      if (t.status === 'new' && user.role === 'sec') n.status = 'doing';
-      await saveTask(n, { text: 'נשלחה הודעת וואטסאפ ל' + (t.assignee || '') }); setTimeout(refresh, 300); return;
-    }
+    if (k === 'wa') { openWa(t); return; }
     e.preventDefault();
     if (k === 'nowa') {
       document.querySelector('nav [data-view=contacts]').click();
@@ -805,6 +835,28 @@ $('#list').addEventListener('submit', async e => {
   await ensureProject(v.site);
   await saveTask({ ...t, ...v }, { text: 'נערך: ' + changed.map(k => names[k]).join(', ') });
   refresh();
+});
+
+let waTask = null;
+const waHref = () => { const c = findContact(waTask.assignee); return `https://api.whatsapp.com/send?phone=${waPhone(c.phone)}&text=${encodeURIComponent($('#waText').value)}`; };
+function openWa(t) {
+  waTask = t; const c = findContact(t.assignee);
+  $('#waTo').textContent = c ? c.name : ''; $('#waText').value = waMsg(t); $('#waGo').href = waHref();
+  $('#waBox').hidden = false; $('#waText').focus();
+}
+const closeWa = () => { $('#waBox').hidden = true; waTask = null; };
+$('#waText').addEventListener('input', () => { if (waTask) $('#waGo').href = waHref(); });
+$('#waCancel').addEventListener('click', closeWa);
+$('#waBox').addEventListener('click', e => { if (e.target.id === 'waBox') closeWa(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#waBox').hidden) closeWa(); });
+$('#waGo').addEventListener('click', async () => {
+  const t = waTask; if (!t) return;
+  $('#waGo').href = waHref();
+  try { navigator.clipboard.writeText($('#waText').value).catch(() => {}); } catch(err) {}
+  const n = { ...t }; if (t.status === 'new' && user.role === 'sec') n.status = 'doing';
+  closeWa();
+  toast('ההודעה הועתקה גם ללוח – אם היא לא מופיעה בוואטסאפ, הדבק אותה');
+  await saveTask(n, { text: 'נשלחה הודעת וואטסאפ ל' + (t.assignee || '') }); setTimeout(refresh, 300);
 });
 
 let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => user && render(), 200); });
