@@ -76,6 +76,7 @@ nav button{white-space:nowrap}
 <header><div class="wrap">
   <h1>משימות</h1>
   <nav aria-label="מסכים"><button type="button" data-view="tasks" class="on">לוח משימות</button><button type="button" data-view="projects">רשימת פרויקטים</button><button type="button" data-view="contacts">אנשי קשר</button></nav>
+  <button id="pushBtn" type="button" hidden style="min-height:36px;font-size:14px">🔕 הפעל התראות</button>
   <span id="who"></span>
   <button id="logout" type="button">יציאה</button>
 </div></header>
@@ -137,6 +138,20 @@ nav button{white-space:nowrap}
 .seg button.on{background:var(--card);color:var(--ink);font-weight:500}
 @media(max-width:640px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.seg{flex:1 1 100%}.seg button{flex:1}}
 </style>
+<style>
+#brief{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px;display:grid;gap:10px}
+#brief .bt{display:flex;align-items:baseline;gap:10px}
+#brief .bt h2{margin:0;font-size:19px;font-weight:700;flex:1}
+#brief .bt small{color:var(--mute);font-size:13px}
+#brief .bx{border:0;background:transparent;min-height:32px;font-size:13px;color:var(--mute);padding:0 6px}
+#brief .bg{display:grid;gap:4px}
+#brief .bh{border:0;background:transparent;padding:0;min-height:30px;font-weight:500;font-size:15px;text-align:start;display:flex;gap:8px;align-items:center}
+#brief .bh b{background:var(--soft);border-radius:99px;padding:0 9px;font-size:13px}
+#brief .bh.hot b{background:var(--redbg);color:var(--red)}
+#brief .bi{border:0;background:transparent;min-height:28px;padding:0 24px 0 0;font-size:14px;color:var(--mute);text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brief .ok{color:var(--mute);font-size:15px}
+</style>
+<div id="brief" hidden></div>
 <div id="kpi"></div>
 <div id="tools">
   <input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש">
@@ -374,6 +389,7 @@ function start() {
   $('#login').hidden = true; $('#app').hidden = false; $('#demo').hidden = !!sb;
   $('#who').textContent = user.name;
   $('#sendBtn').textContent = user.role === 'sec' ? 'הוסף' : 'שלח לוולריה';
+  pushState();
   tab = user.role === 'boss' ? 'review' : 'today'; seg = 'active';
   $('#due').value = addDays(2);
   setSite($('#siteSel'), $('#siteNew'), '');
@@ -412,7 +428,7 @@ async function refresh(first) {
     renderAll();
   } catch(e) { $('#list').innerHTML = `<div class="empty">שגיאת חיבור: ${esc(e.message)}</div>`; }
 }
-const renderAll = () => { render(); renderContacts(); renderProjects(); };
+const renderAll = () => { renderBrief(); render(); renderContacts(); renderProjects(); };
 
 /* ===================== ניווט ===================== */
 document.querySelector('nav').addEventListener('click', e => {
@@ -635,7 +651,7 @@ $('#add').addEventListener('submit', async e => {
   let follow = due ? addDays(-1, due) : addDays(1); if (follow < today()) follow = today();
   const t = { id: uid(), created_at: new Date().toISOString(), title, category: cat,
     assignee: $('#assignee').value.trim(), site: getSite($('#siteSel'), $('#siteNew')), due_date: due, follow_date: follow,
-    priority: $('#urgent').checked ? 'urgent' : 'normal', status: 'new', created_by: user.name, notes: [] };
+    priority: $('#urgent').checked ? 'urgent' : 'normal', urgent_at: $('#urgent').checked ? new Date().toISOString() : null, status: 'new', created_by: user.name, notes: [] };
   await ensureProject(t.site);
   try { await T.save(t); } catch(err) { $('#micHint').hidden = false; $('#micHint').textContent = 'שמירה נכשלה: ' + err.message; return; }
   $('#title').value = ''; $('#assignee').value = ''; setSite($('#siteSel'), $('#siteNew'), ''); $('#urgent').checked = false; $('#due').value = addDays(2);
@@ -708,7 +724,7 @@ function render() {
   $('#kpi').innerHTML = kp.map(([k,l,f,hot]) => { const n = tasks.filter(f).length;
     return `<button type="button" class="k${k===tab&&seg==='active'?' sel':''}${hot&&n?' hot':''}" data-t="${k}"><span>${l}</span><b>${n}</b></button>`; }).join('');
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.seg === seg));
-  const f = seg === 'active' ? (kp.find(x => x[0] === tab) || kp[0])[2] : SEGF[seg];
+  const f = seg === 'active' ? (tab === 'brief' && briefF ? briefF : (kp.find(x => x[0] === tab) || kp[0])[2]) : SEGF[seg];
   const q = $('#q').value.trim(), cf = $('#catF').value, gb = $('#groupBy').value;
   const rows = tasks.filter(f)
     .filter(t => !cf || t.category === cf)
@@ -829,6 +845,7 @@ $('#list').addEventListener('click', async e => {
       await saveTask(n, { text: 'שוחזר מסל המחזור' });
     } else if (k === 'urgent') {
       n.priority = t.priority === 'urgent' ? 'normal' : 'urgent';
+      n.urgent_at = n.priority === 'urgent' ? new Date().toISOString() : null;
       await saveTask(n, { text: n.priority === 'urgent' ? 'סומן כדחוף' : 'בוטל דחוף' });
     }
     refresh(); return;
@@ -864,7 +881,7 @@ $('#list').addEventListener('submit', async e => {
   editId = null;
   if (!changed.length) { render(); return; }
   await ensureProject(v.site);
-  await saveTask({ ...t, ...v }, { text: 'נערך: ' + changed.map(k => names[k]).join(', ') });
+  await saveTask({ ...t, ...v, ...(changed.includes('priority') ? { urgent_at: v.priority === 'urgent' ? new Date().toISOString() : null } : {}) }, { text: 'נערך: ' + changed.map(k => names[k]).join(', ') });
   refresh();
 });
 
@@ -891,6 +908,57 @@ $('#waGo').addEventListener('click', async () => {
 });
 
 let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => user && render(), 200); });
+
+/* ===================== בריף בוקר ===================== */
+let briefF = null;
+const stale = t => isOpen(t) && (Date.now() - new Date(t.updated_at || t.created_at || Date.now())) > 864e5;
+const BRIEF = {
+  boss: [['⚠️ דחוף ועוד לא בטיפול', t => t.priority === 'urgent' && t.status === 'new', 1], ['🔴 באיחור', isLate, 1], ['✅ מחכה לאישורך', t => t.status === 'review', 0], ['📅 מתוכנן להיום', t => isOpen(t) && t.due_date === today(), 0], ['🕐 לא נגעו בזה מעל יום', stale, 0]],
+  sec:  [['⚠️ דחוף – לטפל ראשון', t => t.priority === 'urgent' && isOpen(t), 1], ['📞 לבדוק היום', toCheck, 0], ['🔴 באיחור', isLate, 1], ['🕐 לא עודכנו מעל יום', stale, 0]]
+};
+function renderBrief() {
+  let closed = null; try { closed = localStorage.getItem('brief_closed_' + user.role); } catch(e) {}
+  const el = $('#brief'); if (closed === today()) { el.hidden = true; return; }
+  const h = new Date().getHours(), hi = h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב';
+  const groups = BRIEF[user.role].map(([l, f, hot], i) => [l, tasks.filter(f), hot, i]).filter(g => g[1].length);
+  el.hidden = false;
+  el.innerHTML = `<div class="bt"><h2>${esc(hi)}, ${esc(user.name)} ☀️</h2><small>${esc(dayDate(today()))}</small><button type="button" class="bx" data-bclose="1">✕ הסתר להיום</button></div>`
+    + (groups.length ? groups.map(([l, list, hot, i]) => `<div class="bg"><button type="button" class="bh${hot ? ' hot' : ''}" data-bg="${i}">${esc(l)} <b>${list.length}</b></button>`
+        + list.slice(0, 3).map(t => `<button type="button" class="bi" data-bg="${i}" data-bid="${esc(t.id)}">• ${esc(t.title)}${t.assignee ? ' · ' + esc(t.assignee) : ''}</button>`).join('') + '</div>').join('')
+      : '<div class="ok">הכל תחת שליטה 👍 אין דחופים, איחורים או משימות שמחכות לך.</div>');
+}
+$('#brief').addEventListener('click', e => {
+  if (e.target.closest('[data-bclose]')) { try { localStorage.setItem('brief_closed_' + user.role, today()); } catch(err) {} $('#brief').hidden = true; return; }
+  const b = e.target.closest('[data-bg]'); if (!b) return;
+  briefF = BRIEF[user.role][+b.dataset.bg][1]; tab = 'brief'; seg = 'active'; openId = b.dataset.bid || null;
+  render(); $('#list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+/* ===================== התראות לטלפון ===================== */
+const FN = CONFIG.SUPABASE_URL ? CONFIG.SUPABASE_URL + '/functions/v1/notify' : '';
+const pushOK = !!sb && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+async function pushState() {
+  if (!pushOK) { $('#pushBtn').hidden = true; return; }
+  $('#pushBtn').hidden = false;
+  try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); $('#pushBtn').textContent = s && Notification.permission === 'granted' ? '🔔 התראות פעילות' : '🔕 הפעל התראות'; } catch(e) {}
+}
+$('#pushBtn').addEventListener('click', async () => {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('ההתראות חסומות – אפשר לאשר אותן בהגדרות הדפדפן'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await fetch(FN + '?pub=1').then(r => r.json());
+    let s = await reg.pushManager.getSubscription();
+    if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+    const j = s.toJSON();
+    const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(j.endpoint)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+    const { error } = await sb.from('push_subs').upsert({ id, role: user.role, name: user.name, sub: j, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    await fetch(FN + '?test=' + encodeURIComponent(id));
+    toast('ההתראות הופעלו – נשלחה התראת בדיקה'); pushState();
+  } catch (e) { toast('הפעלת ההתראות נכשלה: ' + e.message); }
+});
 
 /* כניסה אוטומטית בתוך אותה לשונית */
 if (inFrame && !sb) {
