@@ -262,6 +262,7 @@ nav button{white-space:nowrap}
 </style>
 <form id="cForm" class="cardf" autocomplete="off">
   <h2 id="cfTitle">איש קשר חדש</h2>
+  <button type="button" id="cPick" hidden>📱 בחר מאנשי הקשר בטלפון</button>
   <div class="grid4">
     <label>שם<input id="cName" required></label>
     <label>טלפון<input id="cPhone" type="tel" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>
@@ -508,6 +509,28 @@ $('#cList').addEventListener('click', e => {
   $('#cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#cName').focus();
 });
 $('#cq').addEventListener('input', renderContacts);
+/* ייבוא מאנשי הקשר של הטלפון (Chrome באנדרואיד) */
+const canPick = 'contacts' in navigator && 'ContactsManager' in window;
+if (canPick) $('#cPick').hidden = false;
+$('#cPick').addEventListener('click', async () => {
+  let picked;
+  try { picked = await navigator.contacts.select(['name', 'tel'], { multiple: true }); } catch (err) { $('#cMsg').textContent = 'לא ניתן לפתוח את אנשי הקשר'; return; }
+  picked = (picked || []).map(p => ({ name: ((p.name || [])[0] || '').trim(), phone: ((p.tel || [])[0] || '').trim() })).filter(p => p.name || p.phone);
+  if (!picked.length) return;
+  if (picked.length === 1) {
+    const ex = activeContacts().find(c => c.name === picked[0].name);
+    fillC(ex || null); $('#cName').value = picked[0].name; $('#cPhone').value = picked[0].phone;
+    $('#cMsg').textContent = 'בחר סוג ולחץ ' + (ex ? '"שמור"' : '"הוסף"'); $('#cRole').focus(); return;
+  }
+  let added = 0, updated = 0;
+  for (const p of picked) {
+    const ex = activeContacts().find(c => c.name === p.name);
+    if (ex) { if (p.phone && ex.phone !== p.phone) { await C.save({ ...ex, phone: p.phone }); updated++; } continue; }
+    await C.save({ id: uid(), created_at: new Date().toISOString(), name: p.name || p.phone, phone: p.phone, role: $('#cRole').value, note: '', archived: false }); added++;
+  }
+  $('#cMsg').textContent = `נוספו ${added}` + (updated ? `, עודכנו ${updated}` : '') + ` (סוג: ${$('#cRole').value})`;
+  refresh();
+});
 
 /* ===================== בחירת פרויקט ===================== */
 const projects = () => [...new Set(projs.filter(p => !p.archived).map(p => p.name))].sort((a,b) => a.localeCompare(b,'he'));
