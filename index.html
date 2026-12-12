@@ -398,10 +398,17 @@ function start() {
   $('#cRole').innerHTML = ROLES.map(r => `<option>${esc(r)}</option>`).join('');
   refresh(true);
   if (started) return; started = true;
-  if (sb) setInterval(() => { if (user) refresh(); }, 10000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && user) refresh(); });
+  if (sb) setInterval(() => { if (user && !busy()) refresh(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && user && !busy()) refresh(); });
 }
 
+/* לא מרעננים אוטומטית בזמן שמקלידים/עורכים – אחרת הטופס נמחק (במיוחד בטלפון) */
+function busy() {
+  const a = document.activeElement;
+  return editId !== null || !$('#waBox').hidden
+    || !!(a && a.matches && a.matches('input,select,textarea'))
+    || [...document.querySelectorAll('.noteIn')].some(i => i.value.trim());
+}
 async function refresh(first) {
   try {
     [tasks, contacts, projs] = await Promise.all([T.load(), C.load(), P.load()]);
