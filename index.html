@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מעקב משימות</title>
+<meta name="claude:search" content="A Hebrew right-to-left task tracker for a small business owner and his office manager. The owner adds tasks by voice or free text; the office manager follows up by WhatsApp, sets check dates and returns tasks for approval. Calm board with summary tiles, grouped rows, colored status pills and a contacts book.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f7,#0f1317);--card:light-dark(#ffffff,#181d23);--ink:light-dark(#1b2430,#e8ecf1);--mute:light-dark(#6b7684,#93a0ae);
+--line:light-dark(#e6e8ec,#262d36);--soft:light-dark(#f0f2f5,#1f252d);--acc:light-dark(#1f4e79,#7fb0e0);--accbg:light-dark(#e8f0f8,#1c2b3a);
+--red:light-dark(#c8102e,#ff6b7a);--redbg:light-dark(#fdecee,#3a1a1f);--wa:#1fa855}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Rubik',system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:44px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+.primary{background:var(--acc);color:light-dark(#fff,#0f1317);border:0;font-weight:500}
+.hint{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+#toast{position:fixed;inset-inline:0;bottom:16px;margin:auto;width:fit-content;max-width:min(92vw,520px);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:12px;font-size:14px;z-index:9;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+#toast.on{opacity:1;transform:none}
+@keyframes fl{0%{background:light-dark(#fff3b0,#4a4214)}100%{background:transparent}}
+.r.flash{animation:fl 2.8s ease-out}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+#login form{background:var(--card);padding:32px 28px;border-radius:18px;width:min(360px,100%);display:grid;gap:14px;text-align:center;border:1px solid var(--line)}
+#login h1{font-size:34px;margin:0;font-weight:700}
+#pin{font-size:28px;text-align:center;letter-spacing:.4em}
+.err{color:var(--red);min-height:1.4em;font-size:14px}
+</style>
+<section id="login">
+  <form id="loginForm">
+    <h1>משימות</h1>
+    <div class="hint">הזן קוד כניסה</div>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="קוד כניסה">
+    <button class="primary" type="submit">כניסה</button>
+    <div class="err" id="loginErr"></div>
+    <button type="button" id="splitBtn">👀 הדגמה: מסך מפוצל – אלון ווולריה</button>
+  </form>
+</section>
+
+<div id="app" hidden>
+<style>
+#demo{background:var(--accbg);color:var(--acc);text-align:center;font-size:13px;padding:6px 12px}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;gap:10px;align-items:center;min-height:60px;flex-wrap:wrap}
+header h1{font-size:22px;margin:0;font-weight:700}
+nav{display:flex;gap:4px;flex:1}
+nav button{border:0;background:transparent;color:var(--mute);font-weight:500;min-height:40px}
+nav button.on{background:var(--soft);color:var(--ink)}
+#who{font-size:14px;color:var(--mute)}
+#logout{min-height:36px;font-size:14px}
+nav button{white-space:nowrap}
+@media(max-width:600px){header h1,#who{display:none}nav button{padding:0 8px;font-size:14px}}
+</style>
+<div id="demo" hidden>מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה. לשיתוף עם וולריה צריך לחבר את Supabase.</div>
+<header><div class="wrap">
+  <h1>משימות</h1>
+  <nav aria-label="מסכים"><button type="button" data-view="tasks" class="on">לוח משימות</button><button type="button" data-view="projects">רשימת פרויקטים</button><button type="button" data-view="contacts">אנשי קשר</button></nav>
+  <span id="who"></span>
+  <button id="logout" type="button">יציאה</button>
+</div></header>
+
+<!-- ===== מסך משימות ===== -->
+<main id="vTasks" class="wrap">
+<style>
+#add{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:16px 0 12px;display:grid;gap:10px}
+.bar{display:flex;gap:8px;align-items:center}
+#mic{flex:0 0 48px;width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;background:var(--soft);border:0;font-size:20px}
+#mic.on{background:var(--red);color:#fff}
+#title{flex:1;border:0;background:var(--soft);min-height:48px}
+#sendBtn{flex:0 0 auto}
+#more{display:grid;gap:10px}
+#parsed{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:14px}
+.pp{background:var(--accbg);color:var(--acc);border-radius:99px;padding:2px 10px}
+.pp.u{background:var(--redbg);color:var(--red)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:34px;border-radius:99px;padding:0 12px;font-size:14px;background:transparent}
+.chip.sel{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
+.grid4 label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+.chk{display:flex!important;gap:8px;align-items:center;min-height:44px;color:var(--ink)!important;font-size:15px!important}
+.chk input{width:22px;min-height:22px;height:22px}
+</style>
+<form id="add" autocomplete="off">
+  <div class="bar">
+    <button id="mic" type="button" aria-label="הקלטה קולית">🎤</button>
+    <input id="title" placeholder="משימה חדשה – כתוב או הקלט" aria-label="משימה חדשה">
+    <button class="primary" type="submit" id="sendBtn">שלח</button>
+  </div>
+  <div class="hint" id="micHint" hidden></div>
+  <div id="more" hidden>
+    <div id="parsed" aria-live="polite"></div>
+    <div class="chips" id="cats"></div>
+    <div class="grid4">
+      <label>מול מי<input id="assignee" list="people"></label>
+      <label>פרויקט<span class="sitePick"><select id="siteSel" class="siteSel" aria-label="פרויקט"></select><input id="siteNew" class="siteNew" placeholder="שם פרויקט חדש" hidden></span></label>
+      <label>עד תאריך<input id="due" type="date"></label>
+      <label class="chk"><input id="urgent" type="checkbox">⚠️ דחוף</label>
+    </div>
+  </div>
+  <datalist id="people"></datalist><datalist id="sites"></datalist>
+</form>
+
+<style>
+#kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.k{min-height:64px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:start}
+.k span{font-size:14px;color:var(--mute)}
+.k b{font-size:24px;font-weight:700}
+.k.sel{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.k.sel span{color:var(--acc)}
+.k.hot b{color:var(--red)}
+#tools{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+#tools>input{flex:2 1 180px}
+#tools>select{flex:1 1 140px}
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px;flex:0 0 auto}
+.seg button{border:0;background:transparent;min-height:38px;font-size:14px;color:var(--mute);padding:0 12px}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:500}
+@media(max-width:640px){#kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.seg{flex:1 1 100%}.seg button{flex:1}}
+</style>
+<div id="kpi"></div>
+<div id="tools">
+  <input id="q" type="search" placeholder="חיפוש" aria-label="חיפוש">
+  <select id="catF" aria-label="סינון לפי תחום"></select>
+  <select id="groupBy" aria-label="קיבוץ">
+    <option value="site">לפי פרויקט</option>
+    <option value="category">לפי תחום</option>
+    <option value="assignee">לפי אחראי</option>
+    <option value="">בלי קיבוץ</option>
+  </select>
+  <div class="seg" role="group" aria-label="תצוגה">
+    <button type="button" data-seg="active" class="on">פעילות</button><button type="button" data-seg="closed">סגורות</button><button type="button" data-seg="trash">סל מחזור</button>
+  </div>
+</div>
+
+<style>
+#list{padding-bottom:48px}
+.grp{margin-top:18px}
+.gh{display:flex;align-items:baseline;gap:8px;margin:0 4px 6px;font-size:15px;font-weight:700}
+.gh small{color:var(--mute);font-weight:400;font-size:13px}
+.tbl{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.r{display:grid;grid-template-columns:minmax(0,1fr) 110px 120px 120px 88px 132px;align-items:center;gap:0 12px;padding:10px 14px;border-top:1px solid var(--line)}
+.r:first-child{border-top:0}
+.r.hd{font-size:12px;color:var(--mute);padding:7px 14px;background:var(--soft)}
+.t{cursor:pointer;display:grid;gap:1px}
+.t b{font-weight:500}
+.t small{color:var(--mute);font-size:13px}
+.who{font-size:14px}
+.prj{font-size:14px;color:var(--acc)}
+.prjSel{min-height:36px;padding:4px 6px;border:1px solid transparent;background:transparent;color:var(--acc);font-size:14px;cursor:pointer}
+.prjSel:hover{border-color:var(--line);background:var(--card)}
+.prjSel option{color:var(--ink)}
+.prjNew{min-height:36px;padding:4px 8px;font-size:14px}
+.r.u .prjSel{color:var(--red)}
+.r.u .prj{color:var(--red)}
+.sitePick{display:grid;gap:6px}
+.edit{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.edit label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+.edit .wide{grid-column:1/-1}
+.ebar{display:flex;gap:8px;justify-content:flex-start}
+.ebar button{min-height:40px}
+.detTop{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.detTop button{min-height:36px;font-size:14px}
+.pill{min-height:32px;border-radius:99px;border:0;font-size:13px;font-weight:500;padding:0 12px;justify-self:start}
+.s-new{background:light-dark(#eceef1,#2a313a);color:light-dark(#4a5563,#c3ccd6)}
+.s-doing{background:light-dark(#fff1d6,#3d2f12);color:light-dark(#8a5a00,#f5c96a)}
+.s-review{background:light-dark(#e3f4e8,#15301f);color:light-dark(#1d6b3a,#7fd69c)}
+.s-stuck{background:light-dark(#fdecee,#3a1a1f);color:light-dark(#b0122b,#ff8a96)}
+.s-closed,.s-deleted{background:light-dark(#f0f2f5,#232a32);color:var(--mute)}
+.d{font-size:14px;color:var(--mute)}
+.d.late{color:var(--red);font-weight:500}
+.ops{display:flex;gap:2px;justify-content:flex-end}
+.ops button,.ops a{width:40px;min-height:40px;padding:0;border:0;background:transparent;border-radius:10px;font-size:18px;display:grid;place-items:center;text-decoration:none;color:inherit}
+.ops button:hover,.ops a:hover{background:var(--soft)}
+.ops .off{filter:grayscale(1);opacity:.3}
+.ops .ask{width:auto;padding:0 10px;font-size:13px;background:var(--red);color:#fff}
+.ops .rest{width:auto;padding:0 12px;font-size:14px;border:1px solid var(--line)}
+.wa svg{width:22px;height:22px;fill:var(--wa)}
+.wa.off svg{fill:var(--mute)}
+.r.u .t b,.r.u .t small,.r.u .who,.r.u .d{color:var(--red)}
+.r.u{background:light-dark(#fff8f8,#211517)}
+.det{grid-column:1/-1;margin-top:10px;padding:12px;background:var(--soft);border-radius:12px;display:grid;gap:10px}
+.notes{font-size:14px;color:var(--mute);display:grid;gap:3px;max-height:180px;overflow:auto}
+.notes div b{color:var(--ink);font-weight:500}
+.fol{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.fol input{width:auto;min-height:38px;padding:6px 10px}
+.fol button{min-height:38px;font-size:14px}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.acts button{flex:1 1 auto;font-size:15px;border:0;font-weight:500}
+.acts .plain{background:var(--card);border:1px solid var(--line)}
+.empty{text-align:center;color:var(--mute);padding:48px 0}
+@media(max-width:720px){
+  .r.hd{display:none}
+  .r{grid-template-columns:auto auto minmax(0,1fr);gap:6px 10px}
+  .r>.t{grid-column:1/-1}
+  .r>.who,.r>.prj{display:none}
+  .r>.ops{justify-content:flex-end}
+}
+</style>
+<div id="list"></div>
+</main>
+
+<!-- ===== מסך פרויקטים ===== -->
+<main id="vProjects" class="wrap" hidden>
+<form id="pForm" class="cardf" autocomplete="off">
+  <h2 id="pfTitle">פרויקט חדש</h2>
+  <div class="grid4">
+    <label>שם הפרויקט<input id="pName" required placeholder="רמת השרון – דירה 12"></label>
+    <label>לקוח / הערה<input id="pNote"></label>
+  </div>
+  <div class="bar">
+    <button class="primary" type="submit" id="pSave">הוסף</button>
+    <button type="button" id="pCancel" hidden>ביטול</button>
+    <button type="button" id="pArchive" hidden style="margin-inline-start:auto">הסר מהרשימה</button>
+  </div>
+  <div class="hint" id="pMsg"></div>
+</form>
+<div id="pList"></div>
+</main>
+
+<!-- ===== מסך אנשי קשר ===== -->
+<main id="vContacts" class="wrap" hidden>
+<style>
+.cardf h2{font-size:17px;margin:0;font-weight:500}
+#pForm,#cForm{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:16px 0;display:grid;gap:10px}
+#cForm h2{font-size:17px;margin:0;font-weight:500}
+#cList{display:grid;gap:18px;padding:16px 0 48px}
+#pList{display:grid;gap:18px;padding:0 0 48px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 110px 132px;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.prow .n b{font-weight:500}
+.prow .n small{display:block;color:var(--mute);font-size:13px}
+.prow.arch{opacity:.6}
+@media(max-width:640px){.prow{grid-template-columns:minmax(0,1fr) auto auto}}
+.crow{display:grid;grid-template-columns:minmax(0,1fr) 140px 90px 132px;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.crow:first-child{border-top:0}
+.crow .n{cursor:pointer}
+.crow .n b{font-weight:500}
+.crow .n small{display:block;color:var(--mute);font-size:13px}
+.ph{direction:ltr;text-align:right;font-size:14px;color:var(--mute)}
+.cnt{font-size:13px;color:var(--mute)}
+@media(max-width:640px){.crow{grid-template-columns:minmax(0,1fr) auto}.crow .ph,.crow .cnt{display:none}}
+</style>
+<form id="cForm" class="cardf" autocomplete="off">
+  <h2 id="cfTitle">איש קשר חדש</h2>
+  <div class="grid4">
+    <label>שם<input id="cName" required></label>
+    <label>טלפון<input id="cPhone" type="tel" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>
+    <label>סוג<select id="cRole"></select></label>
+    <label>תחום / הערה<input id="cNote" placeholder="חשמלאי, אינסטלציה..."></label>
+  </div>
+  <div class="bar">
+    <button class="primary" type="submit" id="cSave">הוסף</button>
+    <button type="button" id="cCancel" hidden>ביטול</button>
+    <button type="button" id="cArchive" hidden style="margin-inline-start:auto">העבר לארכיון</button>
+  </div>
+  <div class="hint" id="cMsg"></div>
+</form>
+<input id="cq" type="search" placeholder="חיפוש איש קשר" aria-label="חיפוש איש קשר">
+<div id="cList"></div>
+</main>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" onerror="window.supabase=null"></script>
+<script>
+{
+/* ===================== הגדרות – לשנות לפני העלאה ===================== */
+const CONFIG = {
+  SUPABASE_URL: 'https://ypobtrqstflmjehrtrvi.supabase.co',   // פרויקט MESIMOT
+  SUPABASE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inlwb2J0cnFzdGZsbWplaHJ0cnZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTA4MTQsImV4cCI6MjExMjY2NjgxNH0.XC_PEiu71uoYHYSwmW75IzRbQgF_enLMp0Tuj34oaGw', // מפתח ציבורי (anon)
+  USERS: {                     // קוד : משתמש
+    '3899': { role: 'boss', name: 'אלון' },
+    '2634': { role: 'sec',  name: 'וולריה' }
+  },
+  SITES: ['בית בלב','נעימי','משפחת אילן','נורדיה','רמת השרון','משרד'],
+  // אנשי קשר ראשונים (בלי טלפון) – נוצרים פעם אחת אם הרשימה ריקה
+  SEED_CONTACTS: [['שלומי','קבלן משנה'],['מיכאל','קבלן משנה'],['סטיבן','קבלן משנה','חשמלאי'],['חזי בנק','ספק','כלים סניטריים']]
+};
+const CATS = ['עובדים','קבלני משנה','ספקים','הצעות מחיר','גבייה','לקוחות','משרד','אחר'];
+const ROLES = ['קבלן משנה','ספק','עובד','לקוח','משרד','אחר'];
+const ROLE_CAT = {'קבלן משנה':'קבלני משנה','ספק':'ספקים','עובד':'עובדים','לקוח':'לקוחות','משרד':'משרד'};
+const ST = {new:'חדש',doing:'בטיפול',review:'בוצע – לאישורך',stuck:'תקוע',closed:'סגור',deleted:'נמחק'};
+const DAYS = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+const DSH = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today = () => ymd(new Date());
+const addDays = (n, from) => { const d = from ? new Date(from+'T12:00') : new Date(); d.setDate(d.getDate()+n); return ymd(d); };
+const fmtDate = s => s ? s.split('-').reverse().slice(0,2).join('/') : '';
+const dayDate = s => s ? DSH[new Date(s+'T12:00').getDay()] + ' ' + fmtDate(s) : '';
+const stamp = () => new Date().toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(16).slice(2));
+
+/* ===================== אחסון ===================== */
+const sb = (CONFIG.SUPABASE_URL && window.supabase) ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY) : null;
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e) { return null; } };
+const lsSet = (k,v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+let mem = {};
+const inFrame = /^#as-/.test(location.hash);
+try { if (inFrame && window.parent !== window) mem = window.parent.__tmem || (window.parent.__tmem = {}); } catch(e) {}
+let bc = null; try { bc = new BroadcastChannel('tasks-sync'); bc.onmessage = () => { if (user) refresh(); }; } catch(e) {}
+window.addEventListener('storage', e => { if (user && /_v1$/.test(e.key || '')) { if (!inFrame) for (const k in mem) delete mem[k]; refresh(); } });
+const table = name => ({
+  async load() {
+    if (!sb) return mem[name] || (mem[name] = lsGet(name+'_v1') || []);
+    const { data, error } = await sb.from(name).select('*'); if (error) throw error; return data;
+  },
+  async save(row) {
+    row.updated_at = new Date().toISOString();
+    if (!sb) { const all = mem[name] || (mem[name] = lsGet(name+'_v1') || []); const i = all.findIndex(x => x.id === row.id); i < 0 ? all.push(row) : all[i] = row; lsSet(name+'_v1', all); try { bc && bc.postMessage(name); } catch(e) {} return; }
+    const { error } = await sb.from(name).upsert(row); if (error) throw error;
+    try { bc && bc.postMessage(name); } catch(e) {}
+  }
+});
+const T = table('tasks'), C = table('contacts'), P = table('projects');
+
+let editId = null;
+let projs = [], seen = null, flashIds = new Set(), toastT;
+const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3500); };
+let user = null, tasks = [], contacts = [], tab = null, seg = 'active', cat = 'אחר', openId = null, askDel = null, view = 'tasks', started = false;
+
+/* ===================== כניסה ===================== */
+$('#loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const code = $('#pin').value.trim(), u = CONFIG.USERS[code];
+  if (!u) { $('#loginErr').textContent = 'קוד שגוי'; return; }
+  user = u; try { sessionStorage.setItem('tu', code); } catch(e) {}
+  start();
+});
+$('#logout').addEventListener('click', () => {
+  try { sessionStorage.removeItem('tu'); } catch(e) {}
+  user = null; seen = null; $('#app').hidden = true; $('#login').hidden = false; $('#pin').value = ''; $('#loginErr').textContent = ''; $('#pin').focus();
+});
+
+function start() {
+  $('#login').hidden = true; $('#app').hidden = false; $('#demo').hidden = !!sb;
+  $('#who').textContent = user.name;
+  $('#sendBtn').textContent = user.role === 'sec' ? 'הוסף' : 'שלח לוולריה';
+  tab = user.role === 'boss' ? 'review' : 'today'; seg = 'active';
+  $('#due').value = addDays(2);
+  setSite($('#siteSel'), $('#siteNew'), '');
+  $('#cats').innerHTML = CATS.map(c => `<button type="button" class="chip${c===cat?' sel':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+  $('#catF').innerHTML = '<option value="">כל התחומים</option>' + CATS.map(c => `<option>${esc(c)}</option>`).join('');
+  $('#cRole').innerHTML = ROLES.map(r => `<option>${esc(r)}</option>`).join('');
+  refresh(true);
+  if (started) return; started = true;
+  if (sb) setInterval(() => { if (user) refresh(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && user) refresh(); });
+}
+
+async function refresh(first) {
+  try {
+    [tasks, contacts, projs] = await Promise.all([T.load(), C.load(), P.load()]);
+    const seeder = !inFrame || location.hash === '#as-boss';
+    if (first && seeder && !projs.length) {
+      const names = [...new Set([...CONFIG.SITES, ...tasks.map(t => t.site)].filter(Boolean))];
+      for (const name of names) await P.save({ id: uid(), created_at: new Date().toISOString(), name, note: '', archived: false });
+      projs = await P.load();
+    }
+    if (first && seeder && !contacts.length && CONFIG.SEED_CONTACTS.length) {
+      for (const [name, role, note] of CONFIG.SEED_CONTACTS) await C.save({ id: uid(), created_at: new Date().toISOString(), name, phone: '', role, note: note || '', archived: false });
+      contacts = await C.load();
+    }
+    flashIds = new Set();
+    if (seen) {
+      for (const t of tasks) {
+        if (seen[t.id] === t.updated_at) continue;
+        const last = (t.notes || []).slice(-1)[0];
+        if (last && last.by !== user.name) { flashIds.add(String(t.id)); toast(`${last.by}: ${last.text} – ${t.title}`); }
+        else if (!seen[t.id] && t.created_by !== user.name) { flashIds.add(String(t.id)); toast(`${t.created_by} הוסיף משימה: ${t.title}`); }
+      }
+    }
+    seen = Object.fromEntries(tasks.map(t => [t.id, t.updated_at]));
+    renderAll();
+  } catch(e) { $('#list').innerHTML = `<div class="empty">שגיאת חיבור: ${esc(e.message)}</div>`; }
+}
+const renderAll = () => { render(); renderContacts(); renderProjects(); };
+
+/* ===================== ניווט ===================== */
+document.querySelector('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-view]'); if (!b) return;
+  view = b.dataset.view;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  $('#vTasks').hidden = view !== 'tasks'; $('#vContacts').hidden = view !== 'contacts'; $('#vProjects').hidden = view !== 'projects';
+});
+
+/* ===================== פרויקטים ===================== */
+let editP = null;
+function renderProjects() {
+  const cnt = name => tasks.filter(t => t.site === name && !['closed','deleted'].includes(t.status)).length;
+  const act = projs.filter(p => !p.archived).sort((a,b) => a.name.localeCompare(b.name,'he'));
+  const arc = projs.filter(p => p.archived).sort((a,b) => a.name.localeCompare(b.name,'he'));
+  const rowP = p => `<div class="prow${p.archived?' arch':''}" data-pid="${esc(p.id)}">
+      <div class="n"><b>${esc(p.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}</div>
+      <div class="cnt">${cnt(p.name) ? cnt(p.name) + ' פתוחות' : ''}</div>
+      <div class="ops">${p.archived ? '<button type="button" class="rest" data-prest="1">↩ החזר לרשימה</button>' : '<button type="button" data-pedit="1" aria-label="ערוך">✏️</button>'}</div></div>`;
+  $('#pList').innerHTML = (act.length ? `<section><div class="gh">פרויקטים פעילים <small>${act.length}</small></div><div class="tbl">${act.map(rowP).join('')}</div></section>` : '<div class="empty">אין פרויקטים עדיין</div>')
+    + (arc.length ? `<section><div class="gh">הוסרו מהרשימה <small>${arc.length}</small></div><div class="tbl">${arc.map(rowP).join('')}</div></section>` : '');
+}
+function fillP(p) {
+  editP = p ? p.id : null;
+  $('#pName').value = p ? p.name : ''; $('#pNote').value = p ? (p.note || '') : '';
+  $('#pfTitle').textContent = p ? 'עריכת ' + p.name : 'פרויקט חדש'; $('#pSave').textContent = p ? 'שמור' : 'הוסף';
+  $('#pCancel').hidden = !p; $('#pArchive').hidden = !p; $('#pMsg').textContent = '';
+}
+$('#pForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#pName').value.trim(); if (!name) return;
+  const old = projs.find(p => p.id === editP);
+  if (projs.some(p => p.name === name && p.id !== editP)) { $('#pMsg').textContent = 'כבר יש פרויקט בשם הזה'; return; }
+  const row = { ...(old || { id: uid(), created_at: new Date().toISOString(), archived: false }), name, note: $('#pNote').value.trim() };
+  try { await P.save(row); } catch(err) { $('#pMsg').textContent = 'שמירה נכשלה: ' + err.message; return; }
+  if (old && old.name !== name) for (const t of tasks.filter(t => t.site === old.name)) await T.save({ ...t, site: name });
+  fillP(null); refresh();
+});
+$('#pCancel').addEventListener('click', () => fillP(null));
+$('#pArchive').addEventListener('click', async () => {
+  const p = projs.find(x => x.id === editP); if (!p) return;
+  await P.save({ ...p, archived: true }); fillP(null); refresh();
+});
+$('#pList').addEventListener('click', async e => {
+  const r = e.target.closest('[data-pid]'); if (!r) return;
+  const p = projs.find(x => x.id === r.dataset.pid); if (!p) return;
+  if (e.target.closest('[data-prest]')) { await P.save({ ...p, archived: false }); refresh(); return; }
+  if (e.target.closest('[data-pedit]') || e.target.closest('.n')) { if (p.archived) return; fillP(p); $('#pForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#pName').focus(); }
+});
+
+/* ===================== אנשי קשר ===================== */
+const activeContacts = () => contacts.filter(c => !c.archived);
+const findContact = name => { if (!name) return null; const n = name.trim(); return activeContacts().find(c => c.name === n) || activeContacts().find(c => n.startsWith(c.name + ' ') || c.name.startsWith(n + ' ')); };
+const waPhone = p => { let d = String(p || '').replace(/\D/g, ''); if (!d) return ''; if (d.startsWith('00')) d = d.slice(2); if (d.startsWith('0')) d = '972' + d.slice(1); return d; };
+let editC = null;
+
+function renderContacts() {
+  const q = $('#cq').value.trim();
+  const list = activeContacts().filter(c => !q || (c.name + ' ' + (c.note||'') + ' ' + (c.phone||'')).includes(q)).sort((a,b) => a.name.localeCompare(b.name,'he'));
+  const openCount = name => tasks.filter(t => t.assignee === name && !['closed','deleted'].includes(t.status)).length;
+  const by = new Map(); for (const c of list) { const r = c.role || 'אחר'; if (!by.has(r)) by.set(r, []); by.get(r).push(c); }
+  $('#cList').innerHTML = list.length ? ROLES.filter(r => by.has(r)).map(r => `<section><div class="gh">${esc(r)} <small>${by.get(r).length}</small></div><div class="tbl">${by.get(r).map(c => {
+    const ph = waPhone(c.phone), n = openCount(c.name);
+    return `<div class="crow" data-cid="${esc(c.id)}">
+      <div class="n" data-edit="1"><b>${esc(c.name)}</b>${c.note ? `<small>${esc(c.note)}</small>` : ''}</div>
+      <div class="ph">${c.phone ? esc(c.phone) : '<span class="hint">אין טלפון</span>'}</div>
+      <div class="cnt">${n ? n + ' פתוחות' : ''}</div>
+      <div class="ops">${ph ? `<a class="wa" href="https://wa.me/${ph}" target="_blank" rel="noopener" aria-label="וואטסאפ ל${esc(c.name)}">${WA}</a>` : ''}<button type="button" data-edit="1" aria-label="ערוך">✏️</button></div>
+    </div>`; }).join('')}</div></section>`).join('') : '<div class="empty">אין אנשי קשר עדיין</div>';
+}
+function fillC(c) {
+  editC = c ? c.id : null;
+  $('#cName').value = c ? c.name : ''; $('#cPhone').value = c ? (c.phone || '') : ''; $('#cRole').value = c ? (c.role || 'אחר') : 'קבלן משנה'; $('#cNote').value = c ? (c.note || '') : '';
+  $('#cfTitle').textContent = c ? 'עריכת ' + c.name : 'איש קשר חדש'; $('#cSave').textContent = c ? 'שמור' : 'הוסף';
+  $('#cCancel').hidden = !c; $('#cArchive').hidden = !c; $('#cMsg').textContent = '';
+}
+$('#cForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#cName').value.trim(); if (!name) return;
+  const old = contacts.find(c => c.id === editC);
+  const row = { ...(old || { id: uid(), created_at: new Date().toISOString(), archived: false }), name, phone: $('#cPhone').value.trim(), role: $('#cRole').value, note: $('#cNote').value.trim() };
+  try { await C.save(row); } catch(err) { $('#cMsg').textContent = 'שמירה נכשלה: ' + err.message; return; }
+  if (old && old.name !== name) for (const t of tasks.filter(t => t.assignee === old.name)) await T.save({ ...t, assignee: name });
+  fillC(null); refresh();
+});
+$('#cCancel').addEventListener('click', () => fillC(null));
+$('#cArchive').addEventListener('click', async () => {
+  const c = contacts.find(x => x.id === editC); if (!c) return;
+  await C.save({ ...c, archived: true }); fillC(null); refresh();
+});
+$('#cList').addEventListener('click', e => {
+  if (!e.target.closest('[data-edit]')) return;
+  const c = contacts.find(x => x.id === e.target.closest('[data-cid]').dataset.cid); fillC(c);
+  $('#cForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#cName').focus();
+});
+$('#cq').addEventListener('input', renderContacts);
+
+/* ===================== בחירת פרויקט ===================== */
+const projects = () => [...new Set(projs.filter(p => !p.archived).map(p => p.name))].sort((a,b) => a.localeCompare(b,'he'));
+async function ensureProject(name) {
+  if (!name || projs.some(p => p.name === name)) return;
+  const row = { id: uid(), created_at: new Date().toISOString(), name, note: '', archived: false };
+  projs.push(row); await P.save(row);
+}
+const siteOptions = v => { const list = projects(); if (v && !list.includes(v)) list.unshift(v);
+  return '<option value="">— בחר פרויקט —</option>' + list.map(p => `<option${p===v?' selected':''}>${esc(p)}</option>`).join('') + '<option value="__new">+ פרויקט חדש</option>'; };
+function setSite(sel, inp, v) {
+  sel.innerHTML = siteOptions(v);
+  if (sel.value === '__new' && inp.value.trim() && v === inp.value.trim()) return;
+  sel.value = v || ''; inp.hidden = true; inp.value = '';
+}
+const getSite = (sel, inp) => sel.value === '__new' ? inp.value.trim() : sel.value;
+document.addEventListener('change', e => {
+  if (!e.target.classList.contains('siteSel')) return;
+  const inp = e.target.parentElement.querySelector('.siteNew');
+  inp.hidden = e.target.value !== '__new'; if (!inp.hidden) inp.focus();
+});
+
+/* ===================== הבנה אוטומטית של המשפט ===================== */
+const STOP = /^(לטובת|עבור|עד|של|הקרוב|הקרובה|דחוף|מחר|היום|כל|את|על|גם|חייב|צריך|יודע|שצריך)$/;
+const DAYL = {'א':0,'ב':1,'ג':2,'ד':3,'ה':4,'ו':5};
+const CAT_RULES = [
+  ['הצעות מחיר', /הצע(ת|ות) מחיר|הצ"מ|לתמחר|תמחור|כתב כמויות/],
+  ['גבייה', /לגבות|גבייה|גביה|תשלום|חשבונית|צ'ק|צק|העברה בנקאית|חוב/],
+  ['קבלני משנה', /קבלן|אינסטלטור|חשמלאי|רצף|גבסן|צבעי|נגר|מסגר|אלומיניום/],
+  ['ספקים', /ספק|להזמין|הזמנה|אספקה|חומר|גבס|מלט|ריצוף|אריחים|צבע|בלוקים|סניטרי|כלים|ברזים|לקנות|להביא/],
+  ['לקוחות', /לקוח|לקוחה|דייר|דיירת/],
+  ['משרד', /רו"ח|רואה חשבון|ביטוח|בנק|משרד|מס הכנסה|מע"מ|ניירת/],
+  ['עובדים', /עובד|פועל|פועלים|משמרת/]
+];
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function parseTask(txt) {
+  const r = {}; const s = ' ' + txt + ' ';
+  if (/דחוף|בדחיפות|מיד|בהקדם|asap/i.test(s)) r.urgent = true;
+  const now = new Date(); now.setHours(12,0,0,0);
+  let m;
+  if (/\sהיום[\s.,]/.test(s)) r.due = ymd(now);
+  else if (/\sמחרתיים[\s.,]/.test(s)) r.due = addDays(2);
+  else if (/\sמחר[\s.,]/.test(s)) r.due = addDays(1);
+  else if ((m = s.match(/בעוד\s+(\d+)\s+ימים/))) r.due = addDays(+m[1]);
+  else if (/סוף השבוע|שבוע הבא/.test(s)) { let add = (4 - now.getDay() + 7) % 7 || 7; if (/שבוע הבא/.test(s)) add += 7; r.due = addDays(add); }
+  else if ((m = s.match(/\s(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?[\s.,]/))) {
+    let y = m[3] ? +m[3] : now.getFullYear(); if (y < 100) y += 2000;
+    const d = new Date(y, +m[2]-1, +m[1], 12); if (!m[3] && now - d > 60*864e5) d.setFullYear(y+1);
+    if (!isNaN(d)) r.due = ymd(d);
+  } else if ((m = s.match(/\s(?:עד\s+(?:יום\s+)?|ביום\s+|יום\s+|ב)(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)[\s.,]/))) {
+    r.due = addDays((DAYS.indexOf(m[1]) - now.getDay() + 7) % 7 || 7);
+  } else if ((m = s.match(/\s(?:עד\s+|ב)?יום\s+([אבגדהו])['׳]?[\s.,]/))) {
+    r.due = addDays((DAYL[m[1]] - now.getDay() + 7) % 7 || 7);
+  }
+  const people = [...new Set([...activeContacts().map(c => c.name), ...tasks.map(t => t.assignee)].filter(Boolean))].sort((a,b) => b.length - a.length);
+  const p = people.find(n => new RegExp('(^|\\s|[למהשובכ])' + reEsc(n) + '($|[\\s.,:])').test(s));
+  if (p) r.assignee = p;
+  else if ((m = txt.trim().match(/^([^\s,:]+)\s*[,:]/)) && !/^ל/.test(m[1])) r.assignee = m[1];
+  else if ((m = s.match(/(?:תגיד|תבקש|תזכיר|תתקשר|לדבר)\s+(?:ל|מ|עם\s+)([^\s,.]+)/))) r.assignee = m[1];
+  else if ((m = s.match(/(?:להזמין|לקנות|להביא|לאסוף|לקבל|לבקש|להוציא)[^.]*?\sמ(?!חר|יד|חרתיים)([^\s,.]{2,})(?:\s+([^\s,.]+))?/))) {
+    r.assignee = m[1] + (m[2] && !STOP.test(m[2]) && !/^[לבו]/.test(m[2]) ? ' ' + m[2] : '');
+  }
+  const sites = projects().sort((a,b) => b.length - a.length);
+  const st = sites.find(n => s.includes(n));
+  if (st) r.site = st;
+  else if ((m = s.match(/(?:באתר|אתר|[בהל]?פרוי{1,2}קט)(?:\s+של)?\s+([^\s,.]+)(?:\s+([^\s,.]+))?/))) {
+    r.site = m[1] + (m[2] && !STOP.test(m[2]) && /^ה/.test(m[2]) ? ' ' + m[2] : '');
+  }
+  const c = CAT_RULES.find(([,re]) => re.test(s)); if (c) r.cat = c[0];
+  else { const ct = findContact(r.assignee); if (ct && ROLE_CAT[ct.role]) r.cat = ROLE_CAT[ct.role]; }
+  return r;
+}
+const touched = new Set();
+['assignee','due','urgent'].forEach(id => $('#'+id).addEventListener('input', () => touched.add(id)));
+['siteSel','siteNew'].forEach(id => $('#'+id).addEventListener('input', () => touched.add('site')));
+function setCat(c) { cat = c; document.querySelectorAll('#cats .chip').forEach(x => x.classList.toggle('sel', x.dataset.c === cat)); }
+$('#cats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; touched.add('cat'); setCat(b.dataset.c); });
+function applyParse() {
+  const txt = $('#title').value.trim();
+  $('#more').hidden = !txt;
+  if (!txt) { $('#parsed').innerHTML = ''; return; }
+  const r = parseTask(txt);
+  if (!touched.has('assignee')) $('#assignee').value = r.assignee || '';
+  if (!touched.has('site')) {
+    if (r.site && !projects().includes(r.site)) { $('#siteSel').innerHTML = siteOptions(''); $('#siteSel').value = '__new'; $('#siteNew').hidden = false; $('#siteNew').value = r.site; }
+    else setSite($('#siteSel'), $('#siteNew'), r.site || '');
+  }
+  if (!touched.has('due')) $('#due').value = r.due || addDays(2);
+  if (!touched.has('urgent')) $('#urgent').checked = !!r.urgent;
+  if (!touched.has('cat')) setCat(r.cat || 'אחר');
+  const bits = [r.assignee && 'מול ' + r.assignee, r.site, r.cat, r.due && 'עד ' + dayDate(r.due)].filter(Boolean);
+  $('#parsed').innerHTML = bits.length || r.urgent
+    ? '<span class="hint">הבנתי:</span>' + bits.map(b => `<span class="pp">${esc(b)}</span>`).join('') + (r.urgent ? '<span class="pp u">⚠️ דחוף</span>' : '')
+    : '<span class="hint">לא זיהיתי פרטים – אפשר למלא למטה</span>';
+}
+let pt; $('#title').addEventListener('input', () => { clearTimeout(pt); pt = setTimeout(applyParse, 200); });
+
+$('#add').addEventListener('submit', async e => {
+  e.preventDefault();
+  const title = $('#title').value.trim(); if (!title) { $('#title').focus(); return; }
+  const due = $('#due').value || null;
+  let follow = due ? addDays(-1, due) : addDays(1); if (follow < today()) follow = today();
+  const t = { id: uid(), created_at: new Date().toISOString(), title, category: cat,
+    assignee: $('#assignee').value.trim(), site: getSite($('#siteSel'), $('#siteNew')), due_date: due, follow_date: follow,
+    priority: $('#urgent').checked ? 'urgent' : 'normal', status: 'new', created_by: user.name, notes: [] };
+  await ensureProject(t.site);
+  try { await T.save(t); } catch(err) { $('#micHint').hidden = false; $('#micHint').textContent = 'שמירה נכשלה: ' + err.message; return; }
+  $('#title').value = ''; $('#assignee').value = ''; setSite($('#siteSel'), $('#siteNew'), ''); $('#urgent').checked = false; $('#due').value = addDays(2);
+  $('#parsed').innerHTML = ''; $('#more').hidden = true; touched.clear(); setCat('אחר');
+  refresh();
+});
+
+/* ===================== הקלטה קולית ===================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, base = '';
+const micMsg = t => { $('#micHint').hidden = !t; $('#micHint').textContent = t || ''; };
+if (!SR) $('#mic').hidden = true;
+$('#mic').addEventListener('click', () => {
+  if (rec) { rec.stop(); return; }
+  try {
+    rec = new SR(); rec.lang = 'he-IL'; rec.interimResults = true; rec.continuous = true;
+    base = $('#title').value ? $('#title').value + ' ' : '';
+    rec.onresult = ev => { let s = ''; for (const r of ev.results) s += r[0].transcript; $('#title').value = base + s; applyParse(); };
+    rec.onend = () => { rec = null; $('#mic').classList.remove('on'); micMsg(''); };
+    rec.onerror = ev => micMsg('ההקלטה לא זמינה כאן (' + ev.error + '). אפשר להשתמש במיקרופון של המקלדת.');
+    rec.start(); $('#mic').classList.add('on'); micMsg('מקליט... לחץ שוב לסיום');
+  } catch(err) { rec = null; micMsg('ההקלטה לא זמינה כאן. אפשר להשתמש במיקרופון של המקלדת.'); }
+});
+
+/* ===================== לוח משימות ===================== */
+const WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
+const isOpen = t => ['new','doing'].includes(t.status);
+const isLate = t => t.due_date && t.due_date < today() && !['closed','review','deleted'].includes(t.status);
+const toCheck = t => isOpen(t) && (t.follow_date || t.due_date || '9') <= today();
+const KPI = {
+  boss: [['review','לאישורך',t=>t.status==='review',0],['stuck','תקוע',t=>t.status==='stuck',1],['late','באיחור',isLate,1],['open','פתוח אצל וולריה',isOpen,0]],
+  sec:  [['today','לבדוק היום',toCheck,1],['late','באיחור',isLate,1],['open','כל הפתוחות',isOpen,0],['waiting','אצל אלון',t=>['review','stuck'].includes(t.status),0]]
+};
+const SEGF = { closed: t => t.status === 'closed', trash: t => t.status === 'deleted' };
+const stLabel = t => (t.status === 'review' && user.role === 'sec') ? 'בוצע – אצל אלון' : (ST[t.status] || t.status);
+const GN = {site:'ללא פרויקט',category:'ללא תחום',assignee:'ללא אחראי'};
+
+function waLink(t) {
+  const c = findContact(t.assignee), ph = c && waPhone(c.phone);
+  if (!ph) return '';
+  const first = c.name.split(' ')[0];
+  const msg = `היי ${first},\n${t.title}${t.site ? `\nאתר: ${t.site}` : ''}${t.due_date ? `\nעד: ${DAYS[new Date(t.due_date+'T12:00').getDay()]} ${fmtDate(t.due_date)}` : ''}\nתודה, ${user.name}`;
+  return `https://wa.me/${ph}?text=${encodeURIComponent(msg)}`;
+}
+
+function render() {
+  const kp = KPI[user.role];
+  $('#kpi').innerHTML = kp.map(([k,l,f,hot]) => { const n = tasks.filter(f).length;
+    return `<button type="button" class="k${k===tab&&seg==='active'?' sel':''}${hot&&n?' hot':''}" data-t="${k}"><span>${l}</span><b>${n}</b></button>`; }).join('');
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.seg === seg));
+  const f = seg === 'active' ? (kp.find(x => x[0] === tab) || kp[0])[2] : SEGF[seg];
+  const q = $('#q').value.trim(), cf = $('#catF').value, gb = $('#groupBy').value;
+  const rows = tasks.filter(f)
+    .filter(t => !cf || t.category === cf)
+    .filter(t => !q || [t.title,t.assignee,t.site].join(' ').includes(q))
+    .sort((a,b) => ((b.priority==='urgent')-(a.priority==='urgent')) || (isLate(b)-isLate(a)) || String(a.due_date||'9').localeCompare(String(b.due_date||'9')))
+    .slice(0, 300);
+  if (!rows.length) $('#list').innerHTML = `<div class="empty">${seg==='trash'?'סל המחזור ריק':'אין כאן משימות'}</div>`;
+  else {
+    const groups = new Map();
+    for (const t of rows) { const g = gb ? (t[gb] || GN[gb]) : ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t); }
+    const blank = Object.values(GN);
+    const keys = [...groups.keys()].sort((a,b) => blank.includes(a) - blank.includes(b) || groups.get(b).length - groups.get(a).length);
+    const head = `<div class="r hd"><div>משימה</div><div>מול מי</div><div>פרויקט</div><div>סטטוס</div><div>עד</div><div></div></div>`;
+    $('#list').innerHTML = keys.map(g => `<section class="grp">${g ? `<div class="gh">${esc(g)} <small>${groups.get(g).length}</small></div>` : ''}<div class="tbl">${head}${groups.get(g).map(row).join('')}</div></section>`).join('');
+  }
+  const uniq = arr => [...new Set(arr.filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('');
+  $('#people').innerHTML = uniq([...activeContacts().map(c => c.name), ...tasks.map(t => t.assignee)]);
+  $('#sites').innerHTML = uniq(projects());
+  if ($('#siteSel').value !== '__new') setSite($('#siteSel'), $('#siteNew'), $('#siteSel').value);
+}
+
+function actions(t) {
+  const b = (a,l,cls) => `<button type="button" class="${cls || 's-'+a}" data-a="${a}">${l}</button>`;
+  if (t.status === 'deleted') return '';
+  if (user.role === 'sec') {
+    if (t.status === 'new') return b('doing','התחלתי טיפול') + b('note','הוסף הערה','plain');
+    if (t.status === 'doing') return b('review','בוצע – העבר לאלון') + b('stuck','תקוע') + b('note','הוסף הערה','plain');
+    if (t.status === 'stuck') return b('doing','חזר לטיפול') + b('note','הוסף הערה','plain');
+    return b('note','הוסף הערה','plain');
+  }
+  if (t.status === 'review') return b('closed','מאשר וסוגר','s-review') + b('doing','לא תקין – החזר','s-stuck');
+  if (t.status === 'stuck') return b('doing','החלטתי – החזר לטיפול','s-review') + b('closed','בטל / סגור','plain');
+  if (t.status === 'closed') return b('doing','פתח מחדש','plain');
+  return b('note','הוסף הערה','plain') + b('closed','סגור','plain');
+}
+
+function row(t) {
+  const u = t.priority === 'urgent', del = t.status === 'deleted', id = String(t.id), gb = $('#groupBy').value;
+  const mob = window.innerWidth <= 720;
+  const sub = [t.category, mob && gb !== 'site' ? t.site : '', mob ? t.assignee : '',
+    user.role === 'sec' && isOpen(t) && t.follow_date ? 'מעקב ' + dayDate(t.follow_date) : ''].filter(Boolean).join(' · ');
+  const wl = del ? '' : waLink(t);
+  const ops = del
+    ? `<button type="button" class="rest" data-op="restore">↩ שחזר</button>`
+    : (wl ? `<a class="wa" href="${esc(wl)}" target="_blank" rel="noopener" data-op="wa" title="שלח בוואטסאפ" aria-label="שלח בוואטסאפ">${WA}</a>`
+          : `<button type="button" class="wa off" data-op="nowa" title="${t.assignee ? 'אין טלפון – הוסף באנשי קשר' : 'אין אחראי'}" aria-label="אין טלפון">${WA}</button>`)
+      + `<button type="button" class="${u?'':'off'}" data-op="urgent" title="${u?'בטל דחוף':'סמן כדחוף'}" aria-label="${u?'בטל דחוף':'סמן כדחוף'}" aria-pressed="${u}">⚠️</button>`
+      + `<button type="button" class="${askDel===id?'ask':''}" data-op="delete" title="מחק (לסל מחזור)" aria-label="מחק משימה">${askDel===id?'למחוק?':'🗑️'}</button>`;
+  const editing = editId === id && !del;
+  const edit = editing ? `<form class="edit" data-edit-form="1">
+      <div class="grid4">
+        <label class="wide">משימה<input name="title" value="${esc(t.title)}" required></label>
+        <label>מול מי<input name="assignee" list="people" value="${esc(t.assignee || '')}"></label>
+        <label>פרויקט<span class="sitePick"><select name="siteSel" class="siteSel">${siteOptions(t.site || '')}</select><input name="siteNew" class="siteNew" placeholder="שם פרויקט חדש" hidden></span></label>
+        <label>תחום<select name="category">${CATS.map(c => `<option${c===t.category?' selected':''}>${esc(c)}</option>`).join('')}</select></label>
+        <label>עד תאריך<input name="due" type="date" value="${esc(t.due_date || '')}"></label>
+        <label class="chk"><input name="urgent" type="checkbox"${t.priority==='urgent'?' checked':''}>⚠️ דחוף</label>
+      </div>
+      <div class="ebar"><button type="submit" class="primary">שמור שינויים</button><button type="button" data-cancel-edit="1">ביטול</button></div>
+    </form>` : '';
+  const det = openId === id ? `<div class="det">
+      <div class="detTop"><span class="hint">${esc([t.category, t.site, t.created_by && 'נפתח ע"י ' + t.created_by].filter(Boolean).join(' · '))}</span>${del || editing ? '' : '<button type="button" data-start-edit="1">✏️ ערוך משימה</button>'}</div>
+      ${edit}
+      <div class="notes">${(t.notes||[]).length ? t.notes.map(n => `<div>${esc(n.at)} · <b>${esc(n.by)}</b>: ${esc(n.text)}</div>`).join('') : 'אין עדכונים עדיין'}</div>
+      ${isOpen(t) || t.status === 'stuck' ? `<div class="fol"><span>לבדוק שוב ב:</span><input type="date" class="folIn" value="${esc(t.follow_date || '')}" aria-label="תאריך מעקב"><button type="button" data-fol="1">מחר</button><button type="button" data-fol="3">בעוד 3 ימים</button></div>` : ''}
+      ${del ? '' : `<input class="noteIn" placeholder="הערה – נשמרת עם הפעולה">`}
+      <div class="acts">${actions(t)}</div></div>` : '';
+  return `<div class="r${u&&!del?' u':''}${flashIds.has(id)?' flash':''}" data-id="${esc(id)}">
+    <div class="t" data-open="1"><b>${u?'⚠️ ':''}${esc(t.title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>
+    <div class="who">${esc(t.assignee || '')}</div>
+    <div class="prj">${del ? esc(t.site || '') : `<span class="sitePick"><select class="siteSel prjSel" aria-label="פרויקט">${siteOptions(t.site || '')}</select><input class="siteNew prjNew" placeholder="שם ו-Enter" hidden></span>`}</div>
+    <div><button type="button" class="pill s-${esc(t.status)}" data-open="1" aria-expanded="${openId===id}">${esc(stLabel(t))}</button></div>
+    <div class="d${isLate(t)?' late':''}">${t.due_date ? esc(dayDate(t.due_date)) + (isLate(t) ? ' · איחור' : '') : ''}</div>
+    <div class="ops">${ops}</div>
+    ${det}</div>`;
+}
+
+$('#kpi').addEventListener('click', e => { const b = e.target.closest('.k'); if (b) { tab = b.dataset.t; seg = 'active'; openId = null; render(); } });
+document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-seg]'); if (b) { seg = b.dataset.seg; openId = null; render(); } });
+$('#q').addEventListener('input', render);
+$('#catF').addEventListener('change', render);
+$('#groupBy').addEventListener('change', () => { try { localStorage.setItem('tasks_gb', $('#groupBy').value); } catch(e) {} render(); });
+try { const g = localStorage.getItem('tasks_gb'); if (g !== null) $('#groupBy').value = g; } catch(e) {}
+
+const saveTask = async (n, note) => { if (note) n.notes = [...(n.notes || []), { at: stamp(), by: user.name, ...note }]; await T.save(n); };
+
+$('#list').addEventListener('change', async e => {
+  if (e.target.classList.contains('prjSel') || e.target.classList.contains('prjNew')) {
+    const cell = e.target.closest('.prj'), sel = cell.querySelector('.prjSel'), inp = cell.querySelector('.prjNew');
+    if (sel.value === '__new' && !inp.value.trim()) return;
+    const t = tasks.find(x => String(x.id) === e.target.closest('.r').dataset.id); if (!t) return;
+    const v = getSite(sel, inp); if (v === (t.site || '')) return;
+    await ensureProject(v);
+    await saveTask({ ...t, site: v }, { text: 'פרויקט שונה ל' + (v || 'ללא פרויקט') }); refresh(); return;
+  }
+  if (!e.target.classList.contains('folIn')) return;
+  const t = tasks.find(x => String(x.id) === e.target.closest('.r').dataset.id); if (!t || !e.target.value) return;
+  await saveTask({ ...t, follow_date: e.target.value }, { text: 'מעקב נקבע ל-' + dayDate(e.target.value) }); refresh();
+});
+$('#list').addEventListener('click', async e => {
+  const r = e.target.closest('.r[data-id]'); if (!r) return;
+  const t = tasks.find(x => String(x.id) === r.dataset.id); if (!t) return;
+  const op = e.target.closest('[data-op]');
+  if (op) {
+    const k = op.dataset.op, n = { ...t };
+    if (k === 'wa') { // הקישור נפתח; מתעדים ומעבירים חדש לבטיפול
+      if (t.status === 'new' && user.role === 'sec') n.status = 'doing';
+      await saveTask(n, { text: 'נשלחה הודעת וואטסאפ ל' + (t.assignee || '') }); setTimeout(refresh, 300); return;
+    }
+    e.preventDefault();
+    if (k === 'nowa') {
+      document.querySelector('nav [data-view=contacts]').click();
+      const c = findContact(t.assignee); fillC(c || null); if (!c) $('#cName').value = t.assignee || '';
+      $('#cMsg').textContent = t.assignee ? 'הוסף טלפון ל' + t.assignee + ' כדי לשלוח בוואטסאפ' : ''; $('#cPhone').focus(); return;
+    }
+    if (k === 'delete') {
+      if (askDel !== r.dataset.id) { askDel = r.dataset.id; render(); setTimeout(() => { if (askDel === r.dataset.id) { askDel = null; render(); } }, 4000); return; }
+      askDel = null; n.status = 'deleted'; await saveTask(n, { text: 'הועבר לסל מחזור', prev: t.status });
+    } else if (k === 'restore') {
+      const last = [...(t.notes || [])].reverse().find(x => x.prev); n.status = last ? last.prev : 'new';
+      await saveTask(n, { text: 'שוחזר מסל המחזור' });
+    } else if (k === 'urgent') {
+      n.priority = t.priority === 'urgent' ? 'normal' : 'urgent';
+      await saveTask(n, { text: n.priority === 'urgent' ? 'סומן כדחוף' : 'בוטל דחוף' });
+    }
+    refresh(); return;
+  }
+  if (e.target.closest('[data-start-edit]')) { editId = r.dataset.id; render(); const f = document.querySelector('[data-edit-form] input[name=title]'); if (f) f.focus(); return; }
+  if (e.target.closest('[data-cancel-edit]')) { editId = null; render(); return; }
+  if (e.target.closest('[data-edit-form]')) return;
+  const fb = e.target.closest('[data-fol]');
+  if (fb) { const d = addDays(+fb.dataset.fol); await saveTask({ ...t, follow_date: d }, { text: 'מעקב נקבע ל-' + dayDate(d) }); refresh(); return; }
+  if (e.target.closest('[data-open]')) { openId = openId === r.dataset.id ? null : r.dataset.id; editId = null; render(); return; }
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const inp = r.querySelector('.noteIn'), text = inp ? inp.value.trim() : '', a = b.dataset.a;
+  if ((a === 'stuck' || (a === 'doing' && t.status === 'review')) && !text) { inp.placeholder = 'כתוב מה חסר / מה לא תקין'; inp.focus(); return; }
+  if (a === 'note' && !text) { inp.focus(); return; }
+  const n = { ...t }; if (a !== 'note') n.status = a;
+  if (a === 'doing' && !t.follow_date) n.follow_date = addDays(1);
+  try { await saveTask(n, { text: text || ST[a] }); } catch(err) { inp.placeholder = 'שמירה נכשלה: ' + err.message; return; }
+  if (a !== 'note') openId = null;
+  refresh();
+});
+
+
+$('#list').addEventListener('submit', async e => {
+  const f = e.target.closest('[data-edit-form]'); if (!f) return;
+  e.preventDefault();
+  const t = tasks.find(x => String(x.id) === f.closest('.r').dataset.id); if (!t) return;
+  const el = f.elements;
+  const v = { title: el.title.value.trim(), assignee: el.assignee.value.trim(), site: getSite(el.siteSel, el.siteNew),
+    category: el.category.value, due_date: el.due.value || null, priority: el.urgent.checked ? 'urgent' : 'normal' };
+  if (!v.title) { el.title.focus(); return; }
+  const names = {title:'משימה',assignee:'מול מי',site:'פרויקט',category:'תחום',due_date:'תאריך',priority:'דחיפות'};
+  const changed = Object.keys(v).filter(k => (v[k] || '') !== (t[k] || '') && !(k === 'priority' && (t[k] || 'normal') === v[k]));
+  editId = null;
+  if (!changed.length) { render(); return; }
+  await ensureProject(v.site);
+  await saveTask({ ...t, ...v }, { text: 'נערך: ' + changed.map(k => names[k]).join(', ') });
+  refresh();
+});
+
+let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => user && render(), 200); });
+
+/* כניסה אוטומטית בתוך אותה לשונית */
+if (inFrame && !sb) {
+  const role = location.hash === '#as-boss' ? 'boss' : 'sec';
+  user = Object.values(CONFIG.USERS).find(u => u.role === role);
+  $('#logout').hidden = true;
+  if (user) start();
+} else {
+  let saved = null; try { saved = sessionStorage.getItem('tu'); } catch(e) {}
+  if (saved && CONFIG.USERS[saved]) { user = CONFIG.USERS[saved]; start(); }
+}
+
+/* ===================== מסך מפוצל (הדגמה) – רק במצב הדגמה, בלי Supabase ===================== */
+if (sb) $('#splitBtn').hidden = true;
+$('#splitBtn').addEventListener('click', () => {
+  if (sb) return;
+  window.__tmem = window.__tmem || {};
+  const base = location.href.split('#')[0];
+  const boss = Object.values(CONFIG.USERS).find(u => u.role === 'boss'), sec = Object.values(CONFIG.USERS).find(u => u.role === 'sec');
+  document.title = 'מסך מפוצל – הדגמה';
+  document.body.innerHTML = `<style>
+    .sp{display:grid;grid-template-columns:420px minmax(0,1fr);gap:16px;padding:12px 16px 16px;height:100vh;box-sizing:border-box;grid-template-rows:auto minmax(0,1fr)}
+    .sp .top{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .sp .top h1{font-size:20px;margin:0;font-weight:700;flex:1}
+    .sp .pane{display:grid;grid-template-rows:auto minmax(0,1fr);gap:6px;min-height:0}
+    .sp .lbl{font-weight:500;font-size:15px;display:flex;gap:8px;align-items:center}
+    .sp .lbl small{color:var(--mute);font-weight:400}
+    .sp iframe{width:100%;height:100%;border:1px solid var(--line);background:var(--bg);border-radius:18px}
+    .sp .phone iframe{border:8px solid var(--ink);border-radius:30px}
+    @media(max-width:900px){.sp{grid-template-columns:1fr;height:auto}.sp iframe{height:80vh}}
+  </style>
+  <div class="sp">
+    <div class="top"><h1>מסך מפוצל – כל שינוי בצד אחד מופיע בצד השני</h1><span class="hint">נתוני הדגמה · ההדגשה הצהובה וההודעה למטה מראות מה התעדכן</span><button type="button" onclick="location.reload()">חזרה</button></div>
+    <section class="pane phone"><div class="lbl">📱 ${esc(boss ? boss.name : '')} <small>בטלפון</small></div><iframe src="${esc(base)}#as-boss" title="המסך של ${esc(boss ? boss.name : '')}"></iframe></section>
+    <section class="pane"><div class="lbl">💻 ${esc(sec ? sec.name : '')} <small>במחשב</small></div><iframe src="${esc(base)}#as-sec" title="המסך של ${esc(sec ? sec.name : '')}"></iframe></section>
+  </div>`;
+});
+}
+</script>
+</body>
+</html>
