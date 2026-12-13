@@ -97,6 +97,10 @@ nav button{white-space:nowrap}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{min-height:34px;border-radius:99px;padding:0 12px;font-size:14px;background:transparent}
 .chip.sel{background:var(--ink);color:var(--card);border-color:var(--ink)}
+#conf{background:var(--soft);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;display:grid;gap:10px;margin:8px 0}
+#conf h3{margin:0 0 6px;font-size:15px;font-weight:500}
+#conf .chips{display:flex;flex-wrap:wrap;gap:6px}
+#conf .chip{background:var(--card)}
 .grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
 .grid4 label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
 .chk{display:flex!important;gap:8px;align-items:center;min-height:44px;color:var(--ink)!important;font-size:15px!important}
@@ -111,6 +115,7 @@ nav button{white-space:nowrap}
   <div class="hint" id="micHint" hidden></div>
   <div id="more" hidden>
     <div id="parsed" aria-live="polite"></div>
+    <div id="conf" hidden aria-live="polite"></div>
     <div class="chips" id="cats"></div>
     <div class="grid4">
       <label>מול מי<input id="assignee" list="people"></label>
@@ -217,6 +222,10 @@ nav button{white-space:nowrap}
 .notes{font-size:14px;color:var(--mute);display:grid;gap:3px;max-height:180px;overflow:auto}
 .notes div b{color:var(--ink);font-weight:500}
 .fol{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.fu{border:1px solid var(--acc);border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:var(--soft)}
+.fu b{font-weight:500;font-size:15px}
+.fu .fol input[type=date]{width:auto}
+.fu .fuT{width:100%}
 .fol input{width:auto;min-height:38px;padding:6px 10px}
 .fol button{min-height:38px;font-size:14px}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
@@ -367,7 +376,7 @@ const table = name => ({
 });
 const T = table('tasks'), C = table('contacts'), P = table('projects');
 
-let editId = null;
+let editId = null, closeAsk = null, closeNote = '';
 let projs = [], seen = null, flashIds = new Set(), toastT;
 const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3500); };
 let user = null, tasks = [], contacts = [], tab = null, seg = 'active', cat = 'אחר', openId = null, askDel = null, view = 'tasks', started = false;
@@ -405,7 +414,7 @@ function start() {
 /* לא מרעננים אוטומטית בזמן שמקלידים/עורכים – אחרת הטופס נמחק (במיוחד בטלפון) */
 function busy() {
   const a = document.activeElement;
-  return editId !== null || !$('#waBox').hidden
+  return editId !== null || closeAsk !== null || !$('#waBox').hidden
     || !!(a && a.matches && a.matches('input,select,textarea'))
     || [...document.querySelectorAll('.noteIn')].some(i => i.value.trim());
 }
@@ -464,11 +473,19 @@ function fillP(p) {
   $('#pfTitle').textContent = p ? 'עריכת ' + p.name : 'פרויקט חדש'; $('#pSave').textContent = p ? 'שמור' : 'הוסף';
   $('#pCancel').hidden = !p; $('#pArchive').hidden = !p; $('#pMsg').textContent = '';
 }
+let mergeAsk = null;
 $('#pForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#pName').value.trim(); if (!name) return;
   const old = projs.find(p => p.id === editP);
-  if (projs.some(p => p.name === name && p.id !== editP)) { $('#pMsg').textContent = 'כבר יש פרויקט בשם הזה'; return; }
+  const dup = projs.find(p => p.name === name && p.id !== editP);
+  if (dup) {
+    if (!old || dup.archived) { $('#pMsg').textContent = 'כבר יש פרויקט בשם הזה'; return; }
+    if (mergeAsk !== old.id) { mergeAsk = old.id; $('#pMsg').textContent = `כבר יש פרויקט "${name}". לחץ שוב "שמור" כדי לאחד: המשימות של "${old.name}" יעברו אליו, ו"${old.name}" יוסר מהרשימה (אפשר לשחזר).`; return; }
+    mergeAsk = null;
+    for (const t of tasks.filter(t => t.site === old.name)) await T.save({ ...t, site: name });
+    await P.save({ ...old, archived: true }); fillP(null); toast('הפרויקטים אוחדו'); refresh(); return;
+  }
   const row = { ...(old || { id: uid(), created_at: new Date().toISOString(), archived: false }), name, note: $('#pNote').value.trim() };
   try { await P.save(row); } catch(err) { $('#pMsg').textContent = 'שמירה נכשלה: ' + err.message; return; }
   if (old && old.name !== name) for (const t of tasks.filter(t => t.site === old.name)) await T.save({ ...t, site: name });
@@ -576,6 +593,21 @@ document.addEventListener('change', e => {
   inp.hidden = e.target.value !== '__new'; if (!inp.hidden) inp.focus();
 });
 
+/* ===================== התאמה חכמה לפרויקטים ואנשי קשר ===================== */
+const GENW = /^(בית|הבית|בבית|דירה|הדירה|דירת|פרויקט|הפרויקט|בפרויקט|לפרויקט|אתר|האתר|באתר|של|עבור|לטובת|משפחת|למשפחת|את|עם|על)$/;
+const toks = str => (str || '').replace(/[“”"'״׳.,:;!?()\-–]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !GENW.test(w))
+  .map(w => { const v = [w]; if (/^[הבלמשכו]/.test(w) && w.length >= 4) v.push(w.slice(1)); if (/^ו[הבלמש]/.test(w) && w.length >= 5) v.push(w.slice(2)); return v; });
+const tokHit = (q, p) => q === p || (q.length >= 3 && p.length >= 3 && (p.startsWith(q) || q.startsWith(p)));
+function similar(text, names) {
+  const Q = toks(text).flat();
+  return names.map(n => { const T = toks(n); if (!T.length) return [n, 0];
+      const hit = T.filter(vs => vs.some(p => Q.some(q => tokHit(q, p)))).length; return [n, hit / T.length]; })
+    .filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
+}
+const suggestProjects = text => similar(text, projects());
+const suggestContacts = name => similar(name, activeContacts().map(c => c.name));
+let conf = { site: false, who: false }, siteSure = false;
+
 /* ===================== הבנה אוטומטית של המשפט ===================== */
 const STOP = /^(לטובת|עבור|עד|של|הקרוב|הקרובה|דחוף|מחר|היום|כל|את|על|גם|חייב|צריך|יודע|שצריך)$/;
 const DAYL = {'א':0,'ב':1,'ג':2,'ד':3,'ה':4,'ו':5};
@@ -618,10 +650,8 @@ function parseTask(txt) {
   }
   const sites = projects().sort((a,b) => b.length - a.length);
   const st = sites.find(n => s.includes(n));
-  if (st) r.site = st;
-  else if ((m = s.match(/(?:באתר|אתר|[בהל]?פרוי{1,2}קט)(?:\s+של)?\s+([^\s,.]+)(?:\s+([^\s,.]+))?/))) {
-    r.site = m[1] + (m[2] && !STOP.test(m[2]) && /^ה/.test(m[2]) ? ' ' + m[2] : '');
-  }
+  if (st) { r.site = st; r.siteSure = true; }
+  else { const g = suggestProjects(s); if (g.length) r.site = g[0]; }
   const c = CAT_RULES.find(([,re]) => re.test(s)); if (c) r.cat = c[0];
   else { const ct = findContact(r.assignee); if (ct && ROLE_CAT[ct.role]) r.cat = ROLE_CAT[ct.role]; }
   return r;
@@ -636,15 +666,14 @@ function applyParse() {
   $('#more').hidden = !txt;
   if (!txt) { $('#parsed').innerHTML = ''; return; }
   const r = parseTask(txt);
-  if (!touched.has('assignee')) $('#assignee').value = r.assignee || '';
-  if (!touched.has('site')) {
-    if (r.site && !projects().includes(r.site)) { $('#siteSel').innerHTML = siteOptions(''); $('#siteSel').value = '__new'; $('#siteNew').hidden = false; $('#siteNew').value = r.site; }
-    else setSite($('#siteSel'), $('#siteNew'), r.site || '');
-  }
+  if (!touched.has('assignee')) { const ct = findContact(r.assignee); $('#assignee').value = ct ? ct.name : (r.assignee || ''); r.whoSure = !!ct; }
+  else r.whoSure = !!findContact($('#assignee').value);
+  if (!touched.has('site')) { setSite($('#siteSel'), $('#siteNew'), r.site || ''); siteSure = !!r.siteSure; }
   if (!touched.has('due')) $('#due').value = r.due || addDays(2);
   if (!touched.has('urgent')) $('#urgent').checked = !!r.urgent;
   if (!touched.has('cat')) setCat(r.cat || 'אחר');
-  const bits = [r.assignee && 'מול ' + r.assignee, r.site, r.cat, r.due && 'עד ' + dayDate(r.due)].filter(Boolean);
+  const wv = $('#assignee').value.trim(), sv = getSite($('#siteSel'), $('#siteNew'));
+  const bits = [wv && 'מול ' + wv + (r.whoSure ? '' : '?'), sv && sv + (siteSure || touched.has('site') ? '' : '?'), r.cat, r.due && 'עד ' + dayDate(r.due)].filter(Boolean);
   $('#parsed').innerHTML = bits.length || r.urgent
     ? '<span class="hint">הבנתי:</span>' + bits.map(b => `<span class="pp">${esc(b)}</span>`).join('') + (r.urgent ? '<span class="pp u">⚠️ דחוף</span>' : '')
     : '<span class="hint">לא זיהיתי פרטים – אפשר למלא למטה</span>';
@@ -653,6 +682,9 @@ let pt; $('#title').addEventListener('input', () => { clearTimeout(pt); pt = set
 
 $('#add').addEventListener('submit', async e => {
   e.preventDefault();
+  /* שליחה עוצרת את ההקלטה מיד, כדי שמילים מאוחרות לא ייכנסו למשימה הבאה */
+  if (rec) { rec.onresult = null; try { rec.abort(); } catch(_) {} rec = null; $('#mic').classList.remove('on'); micMsg(''); }
+  if ($('#title').value.trim()) { const q = needConfirm(); if (q) { renderConf(q); $('#sendBtn').textContent = 'אשר ושלח'; return; } }
   const title = $('#title').value.trim(); if (!title) { $('#title').focus(); return; }
   const due = $('#due').value || null;
   let follow = due ? addDays(-1, due) : addDays(1); if (follow < today()) follow = today();
@@ -663,10 +695,64 @@ $('#add').addEventListener('submit', async e => {
   try { await T.save(t); } catch(err) { $('#micHint').hidden = false; $('#micHint').textContent = 'שמירה נכשלה: ' + err.message; return; }
   $('#title').value = ''; $('#assignee').value = ''; setSite($('#siteSel'), $('#siteNew'), ''); $('#urgent').checked = false; $('#due').value = addDays(2);
   $('#parsed').innerHTML = ''; $('#more').hidden = true; touched.clear(); setCat('אחר');
+  conf = { site: false, who: false }; siteSure = false; $('#conf').hidden = true; $('#conf').innerHTML = ''; $('#sendBtn').textContent = user.role === 'sec' ? 'הוסף' : 'שלח לוולריה';
   refresh();
 });
 
 /* ===================== הקלטה קולית ===================== */
+/* אישור פרויקט ומול מי לפני שליחה – לא נפתחים פרויקטים/אנשי קשר כפולים */
+function needConfirm() {
+  const out = {}, sv = $('#siteSel').value, nv = $('#siteNew').value.trim();
+  if (!conf.site) {
+    if (sv === '__new') { const sim = suggestProjects(nv).filter(p => p !== nv); if (!nv || sim.length) out.site = sim; }
+    else if (!sv || (!siteSure && !touched.has('site'))) out.site = suggestProjects($('#title').value);
+  }
+  if (!conf.who) {
+    const a = $('#assignee').value.trim(), c = findContact(a);
+    if (c) $('#assignee').value = c.name; else out.who = a ? suggestContacts(a) : [];
+  }
+  return Object.keys(out).length ? out : null;
+}
+function renderConf(q) {
+  let h = '';
+  if ('site' in q) {
+    const nv = $('#siteNew').value.trim(), isNew = $('#siteSel').value === '__new' && nv;
+    const list = q.site.length ? q.site : projects().slice(0, 12);
+    h += `<div><h3>📍 ${isNew ? `"${esc(nv)}" דומה לפרויקט קיים – התכוונת ל:` : (q.site.length ? 'לאיזה פרויקט לשייך?' : 'לא זיהיתי פרויקט – לאיזה לשייך?')}</h3><div class="chips">`
+      + list.map(p => `<button type="button" class="chip" data-cs="${esc(p)}">${esc(p)}</button>`).join('')
+      + (isNew ? `<button type="button" class="chip" data-csnew="1">➕ לא, פרויקט חדש: ${esc(nv)}</button>`
+               : `<button type="button" class="chip" data-cs="">ללא פרויקט</button><button type="button" class="chip" data-csnew="1">➕ פרויקט חדש</button>`)
+      + '</div></div>';
+  }
+  if ('who' in q) {
+    const a = $('#assignee').value.trim();
+    h += `<div><h3>👤 ${a ? (q.who.length ? `"${esc(a)}" לא באנשי הקשר – התכוונת ל:` : `"${esc(a)}" לא באנשי הקשר`) : 'מול מי לתאם?'}</h3><div class="chips">`
+      + q.who.map(n => `<button type="button" class="chip" data-cw="${esc(n)}">${esc(n)}</button>`).join('')
+      + (a ? `<button type="button" class="chip" data-cwadd="1">➕ הוסף את "${esc(a)}" לאנשי הקשר</button>` : '')
+      + `<button type="button" class="chip" data-cw="">${a ? 'בלי איש קשר' : 'בלי – וולריה תחליט'}</button></div>`
+      + (a ? '' : '<div class="hint">או בחר/הקלד שם בשדה "מול מי" ולחץ "אשר ושלח"</div>') + '</div>';
+  }
+  $('#conf').innerHTML = h; $('#conf').hidden = false; $('#more').hidden = false;
+}
+$('#conf').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if ('cs' in d) { setSite($('#siteSel'), $('#siteNew'), d.cs); touched.add('site'); conf.site = true; }
+  else if (d.csnew) {
+    if ($('#siteSel').value === '__new' && $('#siteNew').value.trim()) conf.site = true;
+    else { $('#siteSel').innerHTML = siteOptions(''); $('#siteSel').value = '__new'; $('#siteNew').hidden = false; $('#siteNew').value = ''; touched.add('site'); $('#siteNew').focus(); $('#conf').hidden = true; return; }
+  }
+  else if ('cw' in d) { $('#assignee').value = d.cw; touched.add('assignee'); conf.who = true; }
+  else if (d.cwadd) {
+    const a = $('#assignee').value.trim(); if (!a) return;
+    try { await C.save({ id: uid(), created_at: new Date().toISOString(), name: a, phone: '', role: 'אחר', note: '', archived: false }); contacts = await C.load(); }
+    catch (err) { toast('הוספת איש קשר נכשלה: ' + err.message); return; }
+    conf.who = true; toast(a + ' נוסף לאנשי הקשר – אפשר להוסיף לו טלפון במסך אנשי קשר');
+  }
+  applyParse();
+  const q = needConfirm(); if (q) renderConf(q); else { $('#conf').hidden = true; $('#add').requestSubmit(); }
+});
+
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, base = '';
 const micMsg = t => { $('#micHint').hidden = !t; $('#micHint').textContent = t || ''; };
@@ -768,6 +854,13 @@ function actions(t) {
   return b('note','הוסף הערה','plain') + b('closed','סגור','plain');
 }
 
+/* לפני סגירה: האם צריך פולואפ (למשל אספקה שנקבעה – לוודא שהגיעה / לעדכן בשטח) */
+function followBox(t) {
+  return `<div class="fu"><b>לפני שסוגרים – צריך פולואפ?</b>
+    <input class="fuT" value="${esc('לוודא: ' + t.title)}" aria-label="משימת המשך">
+    <div class="fol"><span>מתי לבדוק:</span><input type="date" class="fuD" value="${esc(addDays(1))}" aria-label="תאריך המשך"><button type="button" data-fud="1">מחר</button><button type="button" data-fud="3">בעוד 3 ימים</button><button type="button" data-fud="7">בעוד שבוע</button></div>
+    <div class="acts"><button type="button" class="s-review" data-fu="yes">סגור + צור משימת המשך</button><button type="button" class="plain" data-fu="no">סגור בלי המשך</button><button type="button" class="plain" data-fu="cancel">ביטול</button></div></div>`;
+}
 function row(t) {
   const u = t.priority === 'urgent', del = t.status === 'deleted', id = String(t.id), gb = $('#groupBy').value;
   const mob = window.innerWidth <= 720;
@@ -798,7 +891,7 @@ function row(t) {
       <div class="notes">${(t.notes||[]).length ? t.notes.map(n => `<div>${esc(n.at)} · <b>${esc(n.by)}</b>: ${esc(n.text)}</div>`).join('') : 'אין עדכונים עדיין'}</div>
       ${isOpen(t) || t.status === 'stuck' ? `<div class="fol"><span>לבדוק שוב ב:</span><input type="date" class="folIn" value="${esc(t.follow_date || '')}" aria-label="תאריך מעקב"><button type="button" data-fol="1">מחר</button><button type="button" data-fol="3">בעוד 3 ימים</button></div>` : ''}
       ${del ? '' : `<input class="noteIn" placeholder="הערה – נשמרת עם הפעולה">`}
-      <div class="acts">${actions(t)}</div></div>` : '';
+      ${closeAsk === id ? followBox(t) : `<div class="acts">${actions(t)}</div>`}</div>` : '';
   return `<div class="r${u&&!del?' u':''}${flashIds.has(id)?' flash':''}" data-id="${esc(id)}">
     <div class="t" data-open="1"><b>${u?'⚠️ ':''}${esc(t.title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>
     <div class="who">${esc(t.assignee || '')}</div>
@@ -862,11 +955,27 @@ $('#list').addEventListener('click', async e => {
   if (e.target.closest('[data-edit-form]')) return;
   const fb = e.target.closest('[data-fol]');
   if (fb) { const d = addDays(+fb.dataset.fol); await saveTask({ ...t, follow_date: d }, { text: 'מעקב נקבע ל-' + dayDate(d) }); refresh(); return; }
-  if (e.target.closest('[data-open]')) { openId = openId === r.dataset.id ? null : r.dataset.id; editId = null; render(); return; }
+  const fu = e.target.closest('[data-fu]'), fd = e.target.closest('[data-fud]');
+  if (fd) { r.querySelector('.fuD').value = addDays(+fd.dataset.fud); return; }
+  if (fu) {
+    const k = fu.dataset.fu;
+    if (k === 'cancel') { closeAsk = null; render(); return; }
+    if (k === 'yes') {
+      const title = r.querySelector('.fuT').value.trim(), d = r.querySelector('.fuD').value || addDays(1);
+      if (!title) { r.querySelector('.fuT').focus(); return; }
+      const nt = { id: uid(), created_at: new Date().toISOString(), title, category: t.category, assignee: t.assignee, site: t.site,
+        due_date: d, follow_date: d, priority: 'normal', urgent_at: null, status: 'new', created_by: user.name, notes: [] };
+      try { await saveTask(nt, { text: 'משימת המשך של: ' + t.title }); } catch(err) { toast('יצירת משימת ההמשך נכשלה: ' + err.message); return; }
+    }
+    await saveTask({ ...t, status: 'closed' }, { text: (closeNote || ST.closed) + (k === 'yes' ? ' · נפתחה משימת המשך ל-' + dayDate(r.querySelector('.fuD').value || addDays(1)) : ' · בלי המשך') });
+    closeAsk = null; closeNote = ''; openId = null; toast(k === 'yes' ? 'נסגר ונפתחה משימת המשך' : 'נסגר'); refresh(); return;
+  }
+  if (e.target.closest('[data-open]')) { openId = openId === r.dataset.id ? null : r.dataset.id; editId = null; closeAsk = null; render(); return; }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const inp = r.querySelector('.noteIn'), text = inp ? inp.value.trim() : '', a = b.dataset.a;
   if ((a === 'stuck' || (a === 'doing' && t.status === 'review')) && !text) { inp.placeholder = 'כתוב מה חסר / מה לא תקין'; inp.focus(); return; }
   if (a === 'note' && !text) { inp.focus(); return; }
+  if (a === 'closed') { closeAsk = r.dataset.id; closeNote = text; render(); return; }
   const n = { ...t }; if (a !== 'note') n.status = a;
   if (a === 'doing' && !t.follow_date) n.follow_date = addDays(1);
   try { await saveTask(n, { text: text || ST[a] }); } catch(err) { inp.placeholder = 'שמירה נכשלה: ' + err.message; return; }
@@ -914,7 +1023,8 @@ $('#waGo').addEventListener('click', async () => {
   await saveTask(n, { text: 'נשלחה הודעת וואטסאפ ל' + (t.assignee || '') }); setTimeout(refresh, 300);
 });
 
-let resizeT; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => user && render(), 200); });
+/* מקלדת בטלפון משנה רק גובה – מציירים מחדש רק כשעוברים בין תצוגת טלפון למחשב */
+let resizeT, lastMob = window.innerWidth <= 720; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { const m = window.innerWidth <= 720; if (m === lastMob || !user || busy()) return; lastMob = m; render(); }, 200); });
 
 /* ===================== בריף בוקר ===================== */
 let briefF = null;
