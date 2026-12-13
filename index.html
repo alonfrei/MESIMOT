@@ -174,8 +174,9 @@ nav button{white-space:nowrap}
 
 <style>
 #list{padding-bottom:48px}
-.grp{margin-top:18px}
-.gh{display:flex;align-items:baseline;gap:8px;margin:0 4px 6px;font-size:15px;font-weight:700}
+.grp{margin-top:20px;--g:#579bfc}
+.gh{display:flex;align-items:baseline;gap:8px;margin:0 4px 6px;font-size:16px;font-weight:700;color:var(--g)}
+.grp .tbl{border-inline-start:6px solid var(--g)}
 .gh small{color:var(--mute);font-weight:400;font-size:13px}
 .tbl{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .r{display:grid;grid-template-columns:minmax(0,1fr) 110px 120px 120px 88px 132px;align-items:center;gap:0 12px;padding:10px 14px;border-top:1px solid var(--line)}
@@ -200,12 +201,15 @@ nav button{white-space:nowrap}
 .ebar button{min-height:40px}
 .detTop{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .detTop button{min-height:36px;font-size:14px}
-.pill{min-height:32px;border-radius:99px;border:0;font-size:13px;font-weight:500;padding:0 12px;justify-self:start}
-.s-new{background:light-dark(#eceef1,#2a313a);color:light-dark(#4a5563,#c3ccd6)}
-.s-doing{background:light-dark(#fff1d6,#3d2f12);color:light-dark(#8a5a00,#f5c96a)}
-.s-review{background:light-dark(#e3f4e8,#15301f);color:light-dark(#1d6b3a,#7fd69c)}
-.s-stuck{background:light-dark(#fdecee,#3a1a1f);color:light-dark(#b0122b,#ff8a96)}
-.s-closed,.s-deleted{background:light-dark(#f0f2f5,#232a32);color:var(--mute)}
+/* צבעי סטטוס בסגנון monday – מלאים וברורים */
+.pill{min-height:34px;border-radius:6px;border:0;font-size:13px;font-weight:500;padding:0 10px;width:100%;color:#fff;text-align:center}
+.s-new{background:#a0a7b4;color:#fff}
+.s-doing{background:#fdab3d;color:#fff}
+.s-review{background:#00c875;color:#fff}
+.s-stuck,.s-ret{background:#e2445c;color:#fff}
+.s-closed{background:#037f4c;color:#fff}
+.s-deleted{background:light-dark(#d5d9df,#323a44);color:var(--mute)}
+.acts .s-new,.acts .s-doing,.acts .s-review,.acts .s-stuck{border:0}
 .d{font-size:14px;color:var(--mute)}
 .d.late{color:var(--red);font-weight:500}
 .ops{display:flex;gap:2px;justify-content:flex-end}
@@ -684,6 +688,7 @@ $('#add').addEventListener('submit', async e => {
   e.preventDefault();
   /* שליחה עוצרת את ההקלטה מיד, כדי שמילים מאוחרות לא ייכנסו למשימה הבאה */
   if (rec) { rec.onresult = null; try { rec.abort(); } catch(_) {} rec = null; $('#mic').classList.remove('on'); micMsg(''); }
+  if (!$('#conf').hidden) { conf.site = true; conf.who = true; $('#conf').hidden = true; } /* לחיצה על "אשר ושלח" = אישור מה שבשדות */
   if ($('#title').value.trim()) { const q = needConfirm(); if (q) { renderConf(q); $('#sendBtn').textContent = 'אשר ושלח'; return; } }
   const title = $('#title').value.trim(); if (!title) { $('#title').focus(); return; }
   const due = $('#due').value || null;
@@ -773,13 +778,15 @@ $('#mic').addEventListener('click', () => {
 const WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 const isOpen = t => ['new','doing'].includes(t.status);
 const isLate = t => t.due_date && t.due_date < today() && !['closed','review','deleted'].includes(t.status);
-const toCheck = t => isOpen(t) && (t.follow_date || t.due_date || '9') <= today();
+/* משימה שאלון החזיר כ"לא תקין" – עד שוולריה מעדכנת אותה */
+const isRet = t => t.status === 'doing' && ((t.notes || []).slice(-1)[0] || {}).kind === 'return';
+const toCheck = t => isOpen(t) && (isRet(t) || (t.follow_date || t.due_date || '9') <= today());
 const KPI = {
   boss: [['review','לאישורך',t=>t.status==='review',0],['stuck','תקוע',t=>t.status==='stuck',1],['late','באיחור',isLate,1],['open','פתוח אצל וולריה',isOpen,0]],
   sec:  [['today','לבדוק היום',toCheck,1],['late','באיחור',isLate,1],['open','כל הפתוחות',isOpen,0],['waiting','אצל אלון',t=>['review','stuck'].includes(t.status),0]]
 };
 const SEGF = { closed: t => t.status === 'closed', trash: t => t.status === 'deleted' };
-const stLabel = t => (t.status === 'review' && user.role === 'sec') ? 'בוצע – אצל אלון' : (ST[t.status] || t.status);
+const stLabel = t => isRet(t) ? '↩ הוחזר לתיקון' : (t.status === 'review' && user.role === 'sec') ? 'בוצע – אצל אלון' : (ST[t.status] || t.status);
 const GN = {site:'ללא פרויקט',category:'ללא תחום',assignee:'ללא אחראי'};
 
 function cleanForRecipient(title, name) {
@@ -831,7 +838,8 @@ function render() {
     const blank = Object.values(GN);
     const keys = [...groups.keys()].sort((a,b) => blank.includes(a) - blank.includes(b) || groups.get(b).length - groups.get(a).length);
     const head = `<div class="r hd"><div>משימה</div><div>מול מי</div><div>פרויקט</div><div>סטטוס</div><div>עד</div><div></div></div>`;
-    $('#list').innerHTML = keys.map(g => `<section class="grp">${g ? `<div class="gh">${esc(g)} <small>${groups.get(g).length}</small></div>` : ''}<div class="tbl">${head}${groups.get(g).map(row).join('')}</div></section>`).join('');
+    const GC = ['#579bfc','#a25ddc','#00c875','#fdab3d','#e2445c','#ff642e','#037f4c','#9aadbd','#ffcb00','#bb3354','#66ccff','#784bd1'];
+    $('#list').innerHTML = keys.map((g, gi) => `<section class="grp" style="--g:${GC[gi % GC.length]}">${g ? `<div class="gh">${esc(g)} <small>${groups.get(g).length}</small></div>` : ''}<div class="tbl">${head}${groups.get(g).map(row).join('')}</div></section>`).join('');
   }
   const uniq = arr => [...new Set(arr.filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('');
   $('#people').innerHTML = uniq([...activeContacts().map(c => c.name), ...tasks.map(t => t.assignee)]);
@@ -896,7 +904,7 @@ function row(t) {
     <div class="t" data-open="1"><b>${u?'⚠️ ':''}${esc(t.title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>
     <div class="who">${esc(t.assignee || '')}</div>
     <div class="prj">${del ? esc(t.site || '') : `<span class="sitePick"><select class="siteSel prjSel" aria-label="פרויקט">${siteOptions(t.site || '')}</select><input class="siteNew prjNew" placeholder="שם ו-Enter" hidden></span>`}</div>
-    <div><button type="button" class="pill s-${esc(t.status)}" data-open="1" aria-expanded="${openId===id}">${esc(stLabel(t))}</button></div>
+    <div><button type="button" class="pill ${isRet(t) ? 's-ret' : 's-' + esc(t.status)}" data-open="1" aria-expanded="${openId===id}">${esc(stLabel(t))}</button></div>
     <div class="d${isLate(t)?' late':''}">${t.due_date ? esc(dayDate(t.due_date)) + (isLate(t) ? ' · איחור' : '') : ''}</div>
     <div class="ops">${ops}</div>
     ${det}</div>`;
@@ -978,7 +986,7 @@ $('#list').addEventListener('click', async e => {
   if (a === 'closed') { closeAsk = r.dataset.id; closeNote = text; render(); return; }
   const n = { ...t }; if (a !== 'note') n.status = a;
   if (a === 'doing' && !t.follow_date) n.follow_date = addDays(1);
-  try { await saveTask(n, { text: text || ST[a] }); } catch(err) { inp.placeholder = 'שמירה נכשלה: ' + err.message; return; }
+  try { await saveTask(n, { text: text || ST[a], ...(a === 'doing' && t.status === 'review' ? { kind: 'return' } : {}) }); } catch(err) { inp.placeholder = 'שמירה נכשלה: ' + err.message; return; }
   if (a !== 'note') openId = null;
   refresh();
 });
@@ -1031,7 +1039,7 @@ let briefF = null;
 const stale = t => isOpen(t) && (Date.now() - new Date(t.updated_at || t.created_at || Date.now())) > 864e5;
 const BRIEF = {
   boss: [['⚠️ דחוף ועוד לא בטיפול', t => t.priority === 'urgent' && t.status === 'new', 1], ['🔴 באיחור', isLate, 1], ['✅ מחכה לאישורך', t => t.status === 'review', 0], ['📅 מתוכנן להיום', t => isOpen(t) && t.due_date === today(), 0], ['🕐 לא נגעו בזה מעל יום', stale, 0]],
-  sec:  [['⚠️ דחוף – לטפל ראשון', t => t.priority === 'urgent' && isOpen(t), 1], ['📞 לבדוק היום', toCheck, 0], ['🔴 באיחור', isLate, 1], ['🕐 לא עודכנו מעל יום', stale, 0]]
+  sec:  [['↩ הוחזר מאלון – לתקן', isRet, 1], ['⚠️ דחוף – לטפל ראשון', t => t.priority === 'urgent' && isOpen(t), 1], ['📞 לבדוק היום', toCheck, 0], ['🔴 באיחור', isLate, 1], ['🕐 לא עודכנו מעל יום', stale, 0]]
 };
 function renderBrief() {
   let closed = null; try { closed = localStorage.getItem('brief_closed_' + user.role); } catch(e) {}
