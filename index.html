@@ -230,6 +230,9 @@ nav button{white-space:nowrap}
 .fu b{font-weight:500;font-size:15px}
 .fu .fol input[type=date]{width:auto}
 .fu .fuT{width:100%}
+.detBtns{display:flex;gap:6px;flex-wrap:wrap}
+.cal input.calS,.cal input.calTo{width:100%}
+.cal .fol input,.cal .fol select{width:auto;min-height:38px}
 .fol input{width:auto;min-height:38px;padding:6px 10px}
 .fol button{min-height:38px;font-size:14px}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
@@ -294,6 +297,7 @@ nav button{white-space:nowrap}
   <div class="grid4">
     <label>שם<input id="cName" required></label>
     <label>טלפון<input id="cPhone" type="tel" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>
+    <label>מייל (לזימונים)<input id="cEmail" type="email" inputmode="email" placeholder="name@example.com" dir="ltr"></label>
     <label>סוג<select id="cRole"></select></label>
     <label>תחום / הערה<input id="cNote" placeholder="חשמלאי, אינסטלציה..."></label>
   </div>
@@ -380,7 +384,7 @@ const table = name => ({
 });
 const T = table('tasks'), C = table('contacts'), P = table('projects');
 
-let editId = null, closeAsk = null, closeNote = '';
+let editId = null, closeAsk = null, closeNote = '', calId = null;
 let projs = [], seen = null, flashIds = new Set(), toastT;
 const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3500); };
 let user = null, tasks = [], contacts = [], tab = null, seg = 'active', cat = 'אחר', openId = null, askDel = null, view = 'tasks', started = false;
@@ -418,7 +422,7 @@ function start() {
 /* לא מרעננים אוטומטית בזמן שמקלידים/עורכים – אחרת הטופס נמחק (במיוחד בטלפון) */
 function busy() {
   const a = document.activeElement;
-  return editId !== null || closeAsk !== null || !$('#waBox').hidden
+  return editId !== null || closeAsk !== null || calId !== null || !$('#waBox').hidden
     || !!(a && a.matches && a.matches('input,select,textarea'))
     || [...document.querySelectorAll('.noteIn')].some(i => i.value.trim());
 }
@@ -529,7 +533,7 @@ function renderContacts() {
 }
 function fillC(c) {
   editC = c ? c.id : null;
-  $('#cName').value = c ? c.name : ''; $('#cPhone').value = c ? (c.phone || '') : ''; $('#cRole').value = c ? (c.role || 'אחר') : 'קבלן משנה'; $('#cNote').value = c ? (c.note || '') : '';
+  $('#cName').value = c ? c.name : ''; $('#cPhone').value = c ? (c.phone || '') : ''; $('#cEmail').value = c ? (c.email || '') : ''; $('#cRole').value = c ? (c.role || 'אחר') : 'קבלן משנה'; $('#cNote').value = c ? (c.note || '') : '';
   $('#cfTitle').textContent = c ? 'עריכת ' + c.name : 'איש קשר חדש'; $('#cSave').textContent = c ? 'שמור' : 'הוסף';
   $('#cCancel').hidden = !c; $('#cArchive').hidden = !c; $('#cMsg').textContent = '';
 }
@@ -537,7 +541,7 @@ $('#cForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#cName').value.trim(); if (!name) return;
   const old = contacts.find(c => c.id === editC);
-  const row = { ...(old || { id: uid(), created_at: new Date().toISOString(), archived: false }), name, phone: $('#cPhone').value.trim(), role: $('#cRole').value, note: $('#cNote').value.trim() };
+  const row = { ...(old || { id: uid(), created_at: new Date().toISOString(), archived: false }), name, phone: $('#cPhone').value.trim(), email: $('#cEmail').value.trim(), role: $('#cRole').value, note: $('#cNote').value.trim() };
   try { await C.save(row); } catch(err) { $('#cMsg').textContent = 'שמירה נכשלה: ' + err.message; return; }
   if (old && old.name !== name) for (const t of tasks.filter(t => t.assignee === old.name)) await T.save({ ...t, assignee: name });
   fillC(null); refresh();
@@ -558,12 +562,12 @@ const canPick = 'contacts' in navigator && 'ContactsManager' in window;
 if (canPick) $('#cPick').hidden = false;
 $('#cPick').addEventListener('click', async () => {
   let picked;
-  try { picked = await navigator.contacts.select(['name', 'tel'], { multiple: true }); } catch (err) { $('#cMsg').textContent = 'לא ניתן לפתוח את אנשי הקשר'; return; }
-  picked = (picked || []).map(p => ({ name: ((p.name || [])[0] || '').trim(), phone: ((p.tel || [])[0] || '').trim() })).filter(p => p.name || p.phone);
+  try { picked = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: true }); } catch (err) { $('#cMsg').textContent = 'לא ניתן לפתוח את אנשי הקשר'; return; }
+  picked = (picked || []).map(p => ({ name: ((p.name || [])[0] || '').trim(), phone: ((p.tel || [])[0] || '').trim(), email: ((p.email || [])[0] || '').trim() })).filter(p => p.name || p.phone);
   if (!picked.length) return;
   if (picked.length === 1) {
     const ex = activeContacts().find(c => c.name === picked[0].name);
-    fillC(ex || null); $('#cName').value = picked[0].name; $('#cPhone').value = picked[0].phone;
+    fillC(ex || null); $('#cName').value = picked[0].name; $('#cPhone').value = picked[0].phone; $('#cEmail').value = picked[0].email || (ex && ex.email) || '';
     $('#cMsg').textContent = 'בחר סוג ולחץ ' + (ex ? '"שמור"' : '"הוסף"'); $('#cRole').focus(); return;
   }
   let added = 0, updated = 0;
@@ -869,6 +873,32 @@ function followBox(t) {
     <div class="fol"><span>מתי לבדוק:</span><input type="date" class="fuD" value="${esc(addDays(1))}" aria-label="תאריך המשך"><button type="button" data-fud="1">מחר</button><button type="button" data-fud="3">בעוד 3 ימים</button><button type="button" data-fud="7">בעוד שבוע</button></div>
     <div class="acts"><button type="button" class="s-review" data-fu="yes">סגור + צור משימת המשך</button><button type="button" class="plain" data-fu="no">סגור בלי המשך</button><button type="button" class="plain" data-fu="cancel">ביטול</button></div></div>`;
 }
+/* זימון ליומן: נפתח מוכן ב-Outlook (או קובץ יומן) – וולריה רק לוחצת "שלח" */
+function calBox(t) {
+  const c = findContact(t.assignee), em = (c && c.email) || '';
+  const d = t.due_date && t.due_date >= today() ? t.due_date : addDays(1);
+  return `<div class="fu cal"><b>📅 זימון ליומן</b>
+    <input class="calS" value="${esc(t.title)}" aria-label="נושא הזימון">
+    <div class="fol"><span>מתי:</span><input type="date" class="calD" value="${esc(d)}" aria-label="תאריך"><input type="time" class="calT" value="08:00" step="900" aria-label="שעה">
+      <select class="calL" aria-label="משך"><option value="30">חצי שעה</option><option value="60" selected>שעה</option><option value="120">שעתיים</option><option value="240">4 שעות</option></select></div>
+    <input class="calTo" dir="ltr" type="text" inputmode="email" placeholder="מיילים של המוזמנים, מופרדים בפסיק" value="${esc(em)}" aria-label="מוזמנים">
+    ${c && !em ? `<div class="hint">אין מייל ל${esc(c.name)} – אפשר להוסיף במסך אנשי קשר, או להקליד כאן</div>` : ''}
+    <div class="acts"><button type="button" class="s-review" data-cal="go">פתח זימון ב-Outlook</button><button type="button" class="plain" data-cal="ics">קובץ ליומן בטלפון</button><button type="button" class="plain" data-cal="cancel">ביטול</button></div></div>`;
+}
+function calData(r, t) {
+  const subj = r.querySelector('.calS').value.trim() || t.title, d = r.querySelector('.calD').value || addDays(1), tm = r.querySelector('.calT').value || '08:00';
+  const start = new Date(d + 'T' + tm), end = new Date(start.getTime() + (+r.querySelector('.calL').value || 60) * 6e4);
+  const to = r.querySelector('.calTo').value.split(/[,;\s]+/).map(x => x.trim()).filter(x => /@/.test(x));
+  const body = [t.title, t.site && 'פרויקט: ' + t.site, t.assignee && 'מול: ' + t.assignee, '', 'נשלח מ"משימות – אלונפי"'].filter(x => x !== false && x != null).join('\n');
+  return { subj, d, tm, start, end, to, body, loc: t.site || '' };
+}
+const icsDate = x => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const icsEsc = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+function calIcs(c) {
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Alonfi//Tasks//HE','METHOD:REQUEST','BEGIN:VEVENT','UID:' + uid() + '@alonfi','DTSTAMP:' + icsDate(new Date()),
+    'DTSTART:' + icsDate(c.start),'DTEND:' + icsDate(c.end),'SUMMARY:' + icsEsc(c.subj),'LOCATION:' + icsEsc(c.loc),'DESCRIPTION:' + icsEsc(c.body),
+    ...c.to.map(m => 'ATTENDEE;RSVP=TRUE:mailto:' + m),'END:VEVENT','END:VCALENDAR'].join('\r\n');
+}
 function row(t) {
   const u = t.priority === 'urgent', del = t.status === 'deleted', id = String(t.id), gb = $('#groupBy').value;
   const mob = window.innerWidth <= 720;
@@ -894,12 +924,12 @@ function row(t) {
       <div class="ebar"><button type="submit" class="primary">שמור שינויים</button><button type="button" data-cancel-edit="1">ביטול</button></div>
     </form>` : '';
   const det = openId === id ? `<div class="det">
-      <div class="detTop"><span class="hint">${esc([t.category, t.site, t.created_by && 'נפתח ע"י ' + t.created_by].filter(Boolean).join(' · '))}</span>${del || editing ? '' : '<button type="button" data-start-edit="1">✏️ ערוך משימה</button>'}</div>
+      <div class="detTop"><span class="hint">${esc([t.category, t.site, t.created_by && 'נפתח ע"י ' + t.created_by].filter(Boolean).join(' · '))}</span>${del || editing ? '' : '<span class="detBtns"><button type="button" data-cal-open="1">📅 זימון ליומן</button><button type="button" data-start-edit="1">✏️ ערוך משימה</button></span>'}</div>
       ${edit}
       <div class="notes">${(t.notes||[]).length ? t.notes.map(n => `<div>${esc(n.at)} · <b>${esc(n.by)}</b>: ${esc(n.text)}</div>`).join('') : 'אין עדכונים עדיין'}</div>
       ${isOpen(t) || t.status === 'stuck' ? `<div class="fol"><span>לבדוק שוב ב:</span><input type="date" class="folIn" value="${esc(t.follow_date || '')}" aria-label="תאריך מעקב"><button type="button" data-fol="1">מחר</button><button type="button" data-fol="3">בעוד 3 ימים</button></div>` : ''}
       ${del ? '' : `<input class="noteIn" placeholder="הערה – נשמרת עם הפעולה">`}
-      ${closeAsk === id ? followBox(t) : `<div class="acts">${actions(t)}</div>`}</div>` : '';
+      ${calId === id ? calBox(t) : closeAsk === id ? followBox(t) : `<div class="acts">${actions(t)}</div>`}</div>` : '';
   return `<div class="r${u&&!del?' u':''}${flashIds.has(id)?' flash':''}" data-id="${esc(id)}">
     <div class="t" data-open="1"><b>${u?'⚠️ ':''}${esc(t.title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>
     <div class="who">${esc(t.assignee || '')}</div>
@@ -963,6 +993,23 @@ $('#list').addEventListener('click', async e => {
   if (e.target.closest('[data-edit-form]')) return;
   const fb = e.target.closest('[data-fol]');
   if (fb) { const d = addDays(+fb.dataset.fol); await saveTask({ ...t, follow_date: d }, { text: 'מעקב נקבע ל-' + dayDate(d) }); refresh(); return; }
+  if (e.target.closest('[data-cal-open]')) { calId = r.dataset.id; closeAsk = null; render(); return; }
+  const cb = e.target.closest('[data-cal]');
+  if (cb) {
+    if (cb.dataset.cal === 'cancel') { calId = null; render(); return; }
+    const c = calData(r, t);
+    if (cb.dataset.cal === 'go') {
+      const q = new URLSearchParams({ subject: c.subj, body: c.body, location: c.loc, startdt: c.start.toISOString(), enddt: c.end.toISOString() });
+      if (c.to.length) q.set('to', c.to.join(','));
+      window.open('https://outlook.office.com/calendar/deeplink/compose?' + q.toString(), '_blank', 'noopener');
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([calIcs(c)], { type: 'text/calendar;charset=utf-8' }));
+      a.download = 'zimun.ics'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    calId = null;
+    await saveTask({ ...t, ...(t.status === 'new' ? { status: 'doing' } : {}) }, { text: '📅 זימון ל-' + dayDate(c.d) + ' ' + c.tm + (c.to.length ? ' · ' + c.to.join(', ') : '') });
+    toast('הזימון נפתח – לחץ "שלח" ב-Outlook'); refresh(); return;
+  }
   const fu = e.target.closest('[data-fu]'), fd = e.target.closest('[data-fud]');
   if (fd) { r.querySelector('.fuD').value = addDays(+fd.dataset.fud); return; }
   if (fu) {
@@ -978,7 +1025,7 @@ $('#list').addEventListener('click', async e => {
     await saveTask({ ...t, status: 'closed' }, { text: (closeNote || ST.closed) + (k === 'yes' ? ' · נפתחה משימת המשך ל-' + dayDate(r.querySelector('.fuD').value || addDays(1)) : ' · בלי המשך') });
     closeAsk = null; closeNote = ''; openId = null; toast(k === 'yes' ? 'נסגר ונפתחה משימת המשך' : 'נסגר'); refresh(); return;
   }
-  if (e.target.closest('[data-open]')) { openId = openId === r.dataset.id ? null : r.dataset.id; editId = null; closeAsk = null; render(); return; }
+  if (e.target.closest('[data-open]')) { openId = openId === r.dataset.id ? null : r.dataset.id; editId = null; closeAsk = null; calId = null; render(); return; }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const inp = r.querySelector('.noteIn'), text = inp ? inp.value.trim() : '', a = b.dataset.a;
   if ((a === 'stuck' || (a === 'doing' && t.status === 'review')) && !text) { inp.placeholder = 'כתוב מה חסר / מה לא תקין'; inp.focus(); return; }
